@@ -61,6 +61,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @keyframes tilt{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
 @media (prefers-reduced-motion:reduce){#rotate svg{animation:none;transform:rotate(-90deg)}}
+@media (max-height:820px){.panel{gap:6px;padding:12px 18px}h1{font-size:clamp(38px,6vw,54px)}.sub{font-size:15px}.seg button{padding:5px 8px}.btn{padding:8px}.stats b{font-size:22px}}
 @media (max-height:430px){.panel{gap:7px;padding:12px 16px}.panel .sub,#ctrlHint{display:none}h1{font-size:40px}h2{font-size:30px}.sub{font-size:14px}.btn{font-size:20px;padding:7px}.stats b{font-size:21px}}
 </style>
 
