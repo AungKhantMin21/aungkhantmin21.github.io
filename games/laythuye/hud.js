@@ -57,9 +57,10 @@ function drawHUD(){
    if(inView){const s=clamp(1800/dist*6,10,34);hx.strokeStyle=col;hx.lineWidth=1.6;
      for(const [sx,sy] of[[-1,-1],[1,-1],[1,1],[-1,1]]){hx.beginPath();hx.moveTo(e.x+sx*s,e.y+sy*s*.5);hx.lineTo(e.x+sx*s,e.y+sy*s);hx.lineTo(e.x+sx*s*.5,e.y+sy*s);hx.stroke()}
      txt((t.inCloud&&!t.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`),e.x,e.y+s+16,13,col,'center');
+     let ty=e.y+s+30;if(t.ac&&t.ac.kind==='bomber'){txt('BOMBER',e.x,ty,11,AMB,'center');ty+=15}
      const cues=[];const ed=t.dm;if(ed.fire>0&&!t.bailed)cues.push('BURNING');if(t.bailed)cues.push('PILOT BAILED');else if(ed.pilot===2)cues.push('NO CONTROL');
      if(ed.engDead)cues.push('ENGINE DEAD');else if(ed.cool>0&&ed.coolVol>0)cues.push('GLYCOL');if(t.leak>.05&&!ed.fire)cues.push('FUEL LEAK');if(!ed.engDead&&ed.eng<ENG_HP*.5)cues.push('SMOKING');
-     if(cues.length)txt(cues.slice(0,2).join(' · '),e.x,e.y+s+30,11,AMB,'center')}
+     if(cues.length)txt(cues.slice(0,2).join(' · '),e.x,ty,11,AMB,'center')}
    else if(!t.dead){let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
      const a=Math.atan2(dy,dx),R=Math.min(W,H)*.36,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.85;
      hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=WARN;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-10);hx.lineTo(-3,0);hx.lineTo(-8,10);hx.closePath();hx.fill();hx.restore();
@@ -91,11 +92,16 @@ function drawHUD(){
  }
  // top centre: mission status
  if(legacy)txt(`DUEL ${duel} · ${rank.n.toUpperCase()} "${callsign.toUpperCase()}"`,W/2,ins.t+22,13,HUDC,'center');
- else{const n=AC.filter(e=>e.team!==PL.team&&!e.p.dead&&!e.p.gone).length;
-   txt(`${(mission&&mission.title||'SKIRMISH').toUpperCase()} · BANDITS ${n}`,W/2,ins.t+22,13,HUDC,'center');
+ else{
    const o=mission&&mission.objectives&&mission.objectives[0];
-   if(o){const dead=AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)).length;
-     txt(`OBJECTIVE · ${o.text.toUpperCase()} ${Math.min(dead,o.count)}/${o.count}`,W/2,ins.t+58,11,HUDC,'center')}}
+   const kindObj=o&&o.type==='destroy'&&o.kind?o.kind:null;
+   const label=kindObj?(kindObj==='bomber'?'BOMBERS':kindObj.toUpperCase()+'S'):'BANDITS';
+   const n=kindObj?AC.filter(e=>e.team===o.team&&e.kind===kindObj&&!e.p.dead&&!e.p.gone).length:AC.filter(e=>e.team!==PL.team&&!e.p.dead&&!e.p.gone).length;
+   txt(`${(mission&&(mission.hudTitle||mission.title)||'SKIRMISH').toUpperCase()} · ${label} ${n}`,W/2,ins.t+22,13,HUDC,'center');
+   if(o){const dead=AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)&&(!o.kind||e.kind===o.kind)&&(!o.role||e.role===o.role)).length;
+     let line=`OBJECTIVE · ${(o.hudText||o.text).toUpperCase()} ${Math.min(dead,o.count)}/${o.count}`;
+     if(mission.lossZone){const z=mission.lossZone,d=Math.hypot(PL.pos.x-z.x,PL.pos.z-z.z)/1000;line+=` · HARBOUR ${d.toFixed(1)} KM`}
+     txt(line,W/2,ins.t+58,11,HUDC,'center')}}
  txt(`${Math.floor(fightT/60)}:${String(Math.floor(fightT%60)).padStart(2,'0')}`,W/2,ins.t+40,13,HUDC,'center');
  if(fightT<9&&!PL.dead){hx.globalAlpha=Math.min(1,9-fightT);txt(coarse?'Left thumb flies · right side: throttle, FIRE, LOCK':'S/W pitch · A/D roll · Shift/Ctrl throttle · Space fire · C lock view',W/2,H-ins.b-(coarse?64:70),12,'#eef3ea','center');
    txt('Put the ◇ in your gunsight · fire short bursts',W/2,H-ins.b-(coarse?48:52),12,'#eef3ea','center');hx.globalAlpha=1}

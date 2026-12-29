@@ -35,5 +35,33 @@ export const MISSIONS = {
     ],
     objectives: [{ type: 'destroy', team: 'axis', count: 2, text: 'Destroy both bandits' }],
     winText: 'All bandits destroyed', loseText: 'Shot down'
+  },
+  intercept: {
+    id: 'intercept', era: 'wwii_1943', map: 'open_sea',
+    menuLabel: 'Intercept', eyebrow: 'Intercept bombers · 1943', title: 'Intercept',
+    brief: "Three bombers are heading for the harbour at 850 metres, two fighters on their wing. Break up the formation and bring all three down before they reach the coast.",
+    legacyDuel: false,
+    banner: { big: 'INTERCEPT', small: "3 bombers · 12 o'clock low · 4.3 km" },
+    player: { plane: 'spit', start: { x: 0, y: 1500, z: 600, yaw: 0 }, thr: .9 },
+    flights: [
+      { team: 'axis', kind: 'bomber', plane: 'bomber', count: 1, rank: 'Rookie',
+        spawn: { x: [0, 0], y: [850, 850], z: [-3700, -3700], yaw: Math.PI },
+        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]] },
+      { team: 'axis', kind: 'bomber', plane: 'bomber', count: 1, rank: 'Rookie',
+        spawn: { x: [-120, -120], y: [845, 845], z: [-3800, -3800], yaw: Math.PI },
+        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]] },
+      { team: 'axis', kind: 'bomber', plane: 'bomber', count: 1, rank: 'Rookie',
+        spawn: { x: [120, 120], y: [855, 855], z: [-3800, -3800], yaw: Math.PI },
+        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]] },
+      { team: 'axis', kind: 'fighter', plane: 'bf109', count: 1, rank: 'menu',
+        spawn: { x: [-260, -260], y: [1150, 1250], z: [-3300, -3300], yaw: Math.PI },
+        callsigns: true, thr: .95, bailT: true },
+      { team: 'axis', kind: 'fighter', plane: 'bf109', count: 1, rank: 'menu',
+        spawn: { x: [300, 300], y: [1150, 1250], z: [-3300, -3300], yaw: Math.PI },
+        callsigns: true, thr: .95, bailT: true }
+    ],
+    objectives: [{ type: 'destroy', team: 'axis', kind: 'bomber', count: 3, text: 'Destroy the bombers', hudText: 'Destroy bombers' }],
+    lossZone: { x: 0, z: 2600, r: 700, text: 'The bombers reached the harbour', title: 'Bombers over the harbour' },
+    winText: 'All bombers destroyed', loseText: 'Shot down'
   }
 };

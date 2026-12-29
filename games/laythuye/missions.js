@@ -39,13 +39,17 @@ function missionEvent(type,p,why){
 }
 function missionObjective(def=mission){
  const o=def&&def.objectives&&def.objectives[0];if(!o)return null;
- if(o.type==='destroy'){let dead=0;for(const e of AC)if(e.team===o.team&&(e.p.dead||e.p.gone))dead++;
+ if(o.type==='destroy'){let dead=0;for(const e of AC){if(e.team!==o.team)continue;if(o.kind&&e.kind!==o.kind)continue;if(o.role&&e.role!==o.role)continue;if(e.p.dead||e.p.gone)dead++}
    return{obj:o,text:o.text,done:dead>=o.count,count:dead,total:o.count}}
  return{obj:o,text:o.text||'',done:false,count:0,total:o.count||0};
 }
 function evaluateMission(dt){
  if(!mission||mission.legacyDuel||outcome)return;
- const st=missionObjective();if(st&&st.done){setOutcome('win');setEndT(5);setBanner({t:0,big:'MISSION COMPLETE',small:mission.winText||'All bandits destroyed'})}
+ const st=missionObjective();if(st&&st.done){setOutcome('win');setEndT(5);setBanner({t:0,big:'MISSION COMPLETE',small:mission.winText||'All bandits destroyed'});return}
+ const z=mission.lossZone;if(!z)return;
+ for(const e of AC){const p=e.p;
+   if(e.team==='axis'&&e.kind==='bomber'&&!p.dead&&!p.gone&&Math.hypot(p.pos.x-z.x,p.pos.z-z.z)<z.r){
+     setOutcome('lose','lossZone');setEndT(5);setBanner({t:0,big:'BOMBERS OVER THE HARBOUR',small:'The raid got through'});return}}
 }
 function startMission(id){
  const def=MISSIONS[id]||MISSIONS[DEFAULT_MISSION],env=resolveEnv(def);
@@ -66,7 +70,7 @@ function startMission(id){
  for(const it of plan){
    const f=it.f,pid=resolvePlane(env,f.plane),spec=SPEC[pid];
    let model;
-   if(pid==='bf109'){
+   if(pid==='bf109'||spec.model==='bf'){
      const slot=def.legacyDuel?RANKS.indexOf(it.rank):bfSlot++;
      while(enModel.length<=slot){const m=buildBf109(getAircraftData().bf);m.g.visible=false;enModel.push(m)}
      model=enModel[slot];
@@ -75,12 +79,14 @@ function startMission(id){
      while(allyModels.length<=slot){const m=buildSpitfire(getAircraftData().spit);m.g.visible=false;allyModels.push(m)}
      model=allyModels[slot];
    }
+   model.g.scale.setScalar(spec.scale||1);
    const p=mkAir(model,spec);
-   const entry={id:AC.length,team:f.team,kind:f.kind||'fighter',isPlayer:false,p,ai:newAI(),rank:it.rank,callsign:it.callsign,plane:pid,target:null};
+   const entry={id:AC.length,team:f.team,kind:f.kind||'fighter',isPlayer:false,p,ai:newAI(),rank:it.rank,callsign:it.callsign,plane:pid,target:null,route:f.route||null,wp:0};
    p.ac=entry;p.team=f.team;
    resetAir(p,spec.fuel);
    const sp=f.spawn,sx=sp.x[0]===sp.x[1]?sp.x[0]:rnd(sp.x[0],sp.x[1]),sy=(sp.yBase||0)+(sp.y[0]===sp.y[1]?sp.y[0]:rnd(sp.y[0],sp.y[1])),sz=sp.z[0]===sp.z[1]?sp.z[0]:rnd(sp.z[0],sp.z[1]);
    place(p,sx,sy,sz,sp.yaw);
+   if(f.speed){p.speed=f.speed;p.vel.copy(p.fwd).multiplyScalar(f.speed)}
    p.thr=f.thr??(f.team==='axis'?.95:.9);p.gTol=it.rank.gTol;
    if(f.bailT)p.bailT=rnd(2.5,7)*(1.4-it.rank.smart*.6);
    AC.push(entry);

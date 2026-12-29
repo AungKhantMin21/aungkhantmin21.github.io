@@ -11,4 +11,8 @@ export const SPEC={
  spit:{name:'Spitfire Mk Vb',P:290,cd:1.07e-4,vs:34,roll:1.75,fuel:170,tank:[-2.3,-.8],pit:[-.8,.7],rad:'R',oil:'L',
    guns:[{...HISP,off:[-2.2,-.42,-1.5]},{...HISP,off:[2.2,-.42,-1.5]},{...B303,off:[-3.2,-.4,-1.3]},{...B303,off:[3.2,-.4,-1.3]}]},
  bf109:{name:'Bf 109 G-6',P:285,cd:1.03e-4,vs:37,roll:1.5,fuel:210,tank:[.2,1.4],pit:[-1.1,.2],rad:'B',oil:null,
-   guns:[{...M151,off:[0,.05,-5.3]},{...M131,off:[-.25,.62,-3.6]},{...M131,off:[.25,.62,-3.6]}]}};
+   guns:[{...M151,off:[0,.05,-5.3]},{...M131,off:[-.25,.62,-3.6]},{...M131,off:[.25,.62,-3.6]}]},
+ // Heavy bomber: reuses the Bf 109 mesh (model:'bf') at 1.35x visual scale; hit boxes stay fighter-size BOXES.
+ // Slow/tough waypoint flyer (no guns): cruises ~105 m/s at 850 m, takes ~3x fighter damage (dmgMult).
+ bomber:{name:'Heavy bomber',model:'bf',P:115,cd:1.0e-4,vs:46,roll:.5,fuel:900,tank:[.2,1.4],pit:[-1.1,.2],rad:'B',oil:null,
+   guns:[],scale:1.35,dmgMult:.35}};

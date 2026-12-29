@@ -92,4 +92,63 @@ function aiThink(me,real,AI,rank,dt){
  runGuns(me,AI.fireT>0&&!me.out,dt,rank.err*(hurt?1.6:1));
 }
 
-export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget};
+// ---------- bomber waypoint autopilot (no dogfighting, no guns) ----------
+// Mission flight def carries a world-space route; line-following PD on roll, altitude hold on pitch.
+function bomberThink(me,entry,dt){
+ if(me.dead)return;
+ const dm=me.dm;
+ if(dm.engDead||me.disabled){
+   // no power: wings level, hold attitude and let drag/stall bring it down
+   me.thr=0;
+   const bank=Math.atan2(me.right.y,me.up.y);
+   const k=Math.min(1,dt*2);
+   me.in.roll+=(clamp(bank*1.5,-.6,.6)-me.in.roll)*k;
+   // nose slightly down so a dead bomber glides into the sea instead of coasting for minutes
+   const pitchNow=Math.asin(clamp(me.fwd.y,-1,1));
+   me.in.pitch=clamp((-0.18-pitchNow)*2.5,-.6,.6);
+   me.in.yaw=0;
+   return;
+ }
+ me.thr=1;
+ const route=entry.route;
+ if(!route||!route.length)return;
+ let idx=entry.wp||0,wp=route[idx];
+ if(wp){
+   const dx=wp[0]-me.pos.x,dy=wp[1]-me.pos.y,dz=wp[2]-me.pos.z;
+   if(Math.hypot(dx,dy,dz)<150){
+     if(idx<route.length-1){entry.wp=++idx;wp=route[idx]}
+     else{const hl=Math.hypot(me.fwd.x,me.fwd.z)||1;entry.hold=[me.fwd.x/hl,me.fwd.z/hl];entry.holdY=wp[1];entry.wp=route.length;wp=null}
+   }
+ }
+ const bank=Math.atan2(me.right.y,me.up.y);       // negative = right wing down
+ let targetBank,altY;
+ if(wp){
+   // leg line passes through the waypoint: previous leg for later points, initial heading for the first leg
+   let lx,lz;
+   if(idx>0){const pv=route[idx-1];const dx=wp[0]-pv[0],dz=wp[2]-pv[2],d=Math.hypot(dx,dz)||1;lx=dx/d;lz=dz/d}
+   else{if(!entry.legDir){const fl=Math.hypot(me.fwd.x,me.fwd.z)||1;entry.legDir=[me.fwd.x/fl,me.fwd.z/fl]}
+     lx=entry.legDir[0];lz=entry.legDir[1]}
+   const px=-lz,pz=lx;                             // starboard normal of the leg line
+   const rx=me.pos.x-wp[0],rz=me.pos.z-wp[2];
+   const cross=rx*px+rz*pz;                        // + = right of course line
+   const vCross=me.vel.x*px+me.vel.z*pz;
+   const bankCmd=clamp(Math.atan2(-cross*.2-vCross*.8,G),-.5,.5); // >0 = bank right
+   targetBank=-bankCmd;
+   altY=wp[1];
+ }else{
+   // past the final waypoint: hold the last heading and altitude
+   const hx=entry.hold?entry.hold[0]:me.fwd.x,hz=entry.hold?entry.hold[1]:me.fwd.z;
+   const fl=Math.hypot(me.fwd.x,me.fwd.z)||1,fx=me.fwd.x/fl,fz=me.fwd.z/fl;
+   const err=Math.atan2(hx*(-fz)+hz*fx,hx*fx+hz*fz);
+   targetBank=clamp(-err*2.5,-.6,.6);
+   altY=entry.holdY??me.pos.y;
+ }
+ me.in.roll=clamp((bank-targetBank)*2.2,-1,1);
+ // altitude hold: desired pitch from altitude error, damped by climb rate
+ const pitchNow=Math.asin(clamp(me.fwd.y,-1,1));
+ const targetPitch=clamp((altY-me.pos.y)*.003-me.vel.y*.012,-.12,.12);
+ me.in.pitch=clamp((targetPitch-pitchNow)*3,-.6,.6);
+ me.in.yaw=0;
+}
+
+export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget, bomberThink};

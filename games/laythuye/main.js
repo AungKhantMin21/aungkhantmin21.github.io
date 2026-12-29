@@ -4,7 +4,7 @@ import {T,rnd,coarse,store,GTOLS,$,PL,EN,rank,callsign,enModel,state,paused,duel
 import {renderer,PRESETS,PRESET_ORDER,quality,qName,pixelScale,setQName,setQuality,setPixelScale} from './renderer.js';
 import {scene,cam,getWaterMat,sunL,updWorld,cloudInteract} from './world.js';
 import {loadAircraftModels,buildSpitfire,buildBf109,updatePlaneVisual} from './models.js';
-import {mkAir,resetAir,place,simulate,fly,clearWorldBits,BUL,PARTS,part,stepParts,setKick,kick,setBanner,banner,outcome,drawKind,fightT,shake} from './sim.js';
+import {mkAir,resetAir,place,simulate,fly,clearWorldBits,BUL,PARTS,part,stepParts,setKick,kick,setBanner,banner,outcome,outcomeWhy,drawKind,fightT,shake} from './sim.js';
 import {RANKS} from './ai.js';
 import {drawHUD,setDPRH} from './hud.js';
 import {probe,clearInput,lockCam,initInput} from './input.js';
@@ -61,7 +61,8 @@ function finishMission(){
  }else if(win)sfx.win();
  $('rEyebrow').textContent=win?'Debrief · victory':draw?'Debrief · no kill':'Debrief · lost';
  const crashed=PL.crashed&&!Object.keys(PL.dm.log).length;
- $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':crashed?'You crashed':'Shot down');
+ const zone=!legacy&&!win&&!draw&&outcomeWhy==='lossZone'&&mission&&mission.lossZone?mission.lossZone:null;
+ $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':zone?(zone.title||'Bombers over the harbour'):crashed?'You crashed':'Shot down');
  const fmt=log=>Object.entries(log).filter(([k])=>k).map(([k,n])=>`${k.toLowerCase()} ×${n}`).join(', ')||'none';
  const used=g=>g.ammo-g.left,c20=PL.guns.filter(g=>g.pw>=10).reduce((a,g)=>a+used(g),0),c303=PL.guns.filter(g=>g.pw<10).reduce((a,g)=>a+used(g),0);
  if(legacy){
@@ -70,8 +71,13 @@ function finishMission(){
    const st=missionObjective();
    const enemyP=EN||(AC.find(e=>e.team!==PL.team)||{}).p;
    const objLine=st?`Objectives: ${st.text} — ${st.done?'done':'failed'}. `:'';
-   const why=win&&enemyP?`${enemyP.dm.why}. `:(!win&&!crashed?`${PL.dm.why}. `:'');
-   $('rSub').textContent=objLine+why+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+   if(zone){
+     $('rSub').textContent=objLine+`${zone.text}. `+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+   }else{
+     const zoneMission=!!(mission&&mission.lossZone);
+     const why=win&&enemyP?(zoneMission?(enemyP.dm.why?`${enemyP.dm.why}. `:''):`${enemyP.dm.why}. `):(!win&&!crashed?`${PL.dm.why}. `:'');
+     $('rSub').textContent=objLine+why+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+   }
  }
  $('rTime').textContent=`${Math.floor(fightT/60)}:${String(Math.floor(fightT%60)).padStart(2,'0')}`;
  $('rAcc').textContent=PL.shots?Math.round(PL.hits/PL.shots*100)+'%':'—';$('rHull').textContent=String(PL.taken);$('rStreak').textContent=streak;

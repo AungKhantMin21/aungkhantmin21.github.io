@@ -3,13 +3,13 @@ import {WING_HP,TAIL_HP,FUS_HP,ENG_HP} from './data/planes.js';
 import {quality} from './renderer.js';
 import {scene,cam,puff,canvasTex,cloudInteract,groundH,setPartEmitter} from './world.js';
 import {sfx} from './audio.js';
-import {aiThink,pickTarget} from './ai.js';
+import {aiThink,pickTarget,bomberThink} from './ai.js';
 import {playerInput} from './input.js';
 import {finishMission} from './main.js';
 import {evaluateMission,missionEvent} from './missions.js';
 
 // ---------- shared duel state (live bindings; cross-module writes go through setters) ----------
-let kick=0,hitMark=0,jamMsg=0,oilScreen=0,drawKind='',hitLog=[],msgs=[],escapeT=0,bingoSaid=false,fightT=0,merged=false,minDist=1e9,endT=0,outcome=null,banner=null,hitFlash=0,shake=0,warnT=0;
+let kick=0,hitMark=0,jamMsg=0,oilScreen=0,drawKind='',hitLog=[],msgs=[],escapeT=0,bingoSaid=false,fightT=0,merged=false,minDist=1e9,endT=0,outcome=null,outcomeWhy='',banner=null,hitFlash=0,shake=0,warnT=0;
 
 // ---------- particles, bullets ----------
 const sparkTex=canvasTex(64,64,(g)=>{
@@ -197,7 +197,7 @@ function testHit(tgt,b,dt){
  return true}
 function ignite(p){if(p.dm.fire>0)return;p.dm.fire=.01;if(p===PL){msg('FIRE! Dive hard to blow it out');shake=Math.max(shake,1)}else if(p.ac&&PL&&p.team!==PL.team)hitNote('ON FIRE!')}
 function applyHit(p,zone,h,b,through){
- const dm=p.dm,g=b.g,pw=g.pw*g.mult*(through?.7:1),big=g.pw>=10,S=p.spec,side=h.x<0?0:1;if(!through){b.own.hits+=g.mult;p.taken+=g.mult}p.lastHitBy=b.own;
+ const dm=p.dm,g=b.g,S=p.spec,pw=g.pw*g.mult*(through?.7:1)*(S.dmgMult??1),big=g.pw>=10,side=h.x<0?0:1;if(!through){b.own.hits+=g.mult;p.taken+=g.mult}p.lastHitBy=b.own;
  let comp=zone;
  if(zone==='fus'){if(h.z<-2.3)comp='engine';else if(h.z>S.tank[0]&&h.z<S.tank[1]&&h.y<.55)comp='fuel';else if(h.z>S.pit[0]&&h.z<S.pit[1]&&h.y>-.15)comp='pilot'}
  else if(zone==='wL'||zone==='wR'){const ax=Math.abs(h.x),zone=ax>1&&ax<2.3&&h.z>-1.3&&h.z<.15;
@@ -353,9 +353,9 @@ function simulate(dt){
    const p=e.p;
    if(e.isPlayer){if(!p.dead){playerInput(dt);fly(p,dt)}else wreck(p,dt)}
    else if(!p.dead){
-     const te=pickTarget(e,dt),tgt=te?te.p:NO_TARGET;
      switch(e.kind){
-       case 'fighter':default:aiThink(p,tgt,e.ai,e.rank,dt);fly(p,dt);break;
+       case 'bomber':bomberThink(p,e,dt);fly(p,dt);break;
+       case 'fighter':default:{const te=pickTarget(e,dt),tgt=te?te.p:NO_TARGET;aiThink(p,tgt,e.ai,e.rank,dt);fly(p,dt);break}
      }
    }else wreck(p,dt);
  }
@@ -402,9 +402,9 @@ export function setFightT(v){fightT=v}
 export function setMerged(v){merged=v}
 export function setMinDist(v){minDist=v}
 export function setEndT(v){endT=v}
-export function setOutcome(v){outcome=v}
+export function setOutcome(v,why){outcome=v;outcomeWhy=why||''}
 export function setHitFlash(v){hitFlash=v}
 export function setBanner(v){banner=v}
 export function setDesignatedT(v){designatedT=v}
 
-export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, banner, hitFlash, shake, warnT, refreshDesignated};
+export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, outcomeWhy, banner, hitFlash, shake, warnT, refreshDesignated};
