@@ -81,6 +81,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <div class="seg" id="rankSeg"><button type="button" id="r0" data-r="0">Rookie</button><button type="button" id="r1" data-r="1">Veteran</button><button type="button" id="r2" data-r="2">Ace</button></div>
     <div class="lbl">Stick</div>
     <div class="seg" id="invSeg"><button type="button" id="i0" data-i="0">Pull down to climb</button><button type="button" id="i1" data-i="1">Push up to climb</button></div>
+    <div class="lbl">G tolerance</div>
+    <div class="seg" id="gSeg"><button type="button" id="g0" data-g="0">Arcade</button><button type="button" id="g1" data-g="1">Standard</button><button type="button" id="g2" data-g="2">Sim</button></div>
     <div class="stats"><div>Win streak<b id="mStreak">0</b></div><div>Bandits downed<b id="mKills">0</b></div></div>
     <button class="btn" id="fight" type="button">Fight</button>
     <p class="sub small" id="ctrlHint"></p>
@@ -146,7 +148,7 @@ import {SkyMesh} from 'three/addons/objects/SkyMesh.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {clone as skeletonClone} from 'three/addons/utils/SkeletonUtils.js';
-const {Fn,uniform,texture,positionWorld,cameraPosition,time,vec2,vec3,vec4,float,normalize,dot,mix,pow,max,add,sub,mul,reflect,reflector,inverseSqrt,cameraViewMatrix}=TSL;
+const {Fn,uniform,texture,positionWorld,cameraPosition,time,vec2,vec3,vec4,float,normalize,dot,mix,pow,max,add,sub,mul,reflect,reflector,inverseSqrt,cameraViewMatrix,smoothstep,sqrt,clamp}=TSL;
 (async()=>{try{
 const $=id=>document.getElementById(id);
 const T=THREE,PI=Math.PI,TAU=PI*2,G=9.81;
@@ -154,7 +156,12 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v,rnd=(a,b)=>a+Math.random()*(b-a);
 const coarse=matchMedia('(pointer: coarse)').matches;
 const store={get(k,d){try{const v=localStorage.getItem('bandit_'+k);return v==null?d:v}catch(e){return d}},
   set(k,v){try{localStorage.setItem('bandit_'+k,v)}catch(e){}}};
-let rankSel=clamp(+store.get('rank',0)||0,0,2),invert=store.get('invert','0')==='1',muted=store.get('muted','0')==='1';
+const GTOLS=[
+  {n:'Arcade',tol:6.6,build:.11,rec:.55,recHi:.25},
+  {n:'Standard',tol:6.0,build:.16,rec:.42,recHi:.18},
+  {n:'Sim',tol:5.6,build:.22,rec:.35,recHi:.12}
+];
+let rankSel=clamp(+store.get('rank',0)||0,0,2),gTolSel=clamp(+store.get('gtol',0)||0,0,2),invert=store.get('invert','0')==='1',muted=store.get('muted','0')==='1';
 let streak=0,bestStreak=+store.get('best',0)||0,totalKills=+store.get('kills',0)||0;
 
 // ---------- renderer, quality & world ----------
@@ -270,6 +277,14 @@ const waterSunCol=uniform(new T.Color('#ffd2a1'));
 const waterDeep=uniform(new T.Color('#08252d'));
 const waterHorizon=uniform(new T.Color('#d4ad8a'));
 const waterZenith=uniform(new T.Color('#4478ad'));
+const waterShallowA=uniform(new T.Color('#1f8f86'));
+const waterShallowB=uniform(new T.Color('#57c2b0'));
+const waterFoamCol=uniform(new T.Color('#f4fbfb'));
+// per-island shoreline uniforms shared by both water variants (fixed 12 slots):
+// U=(wrapped cx, wrapped cz, waterline radius Rw, strength), V=(shallow width, foam width, phase, lapping offset)
+const MAX_ISL=12;
+const shoreU=Array.from({length:MAX_ISL},()=>uniform(new T.Vector4(0,0,0,0)));
+const shoreV=Array.from({length:MAX_ISL},()=>uniform(new T.Vector4(1,.1,0,0)));
 let waterMatSoft=null,waterMatRefl=null,waterReflNode=null;
 
 function buildWaterColor(refl){
@@ -284,7 +299,28 @@ function buildWaterColor(refl){
   });
   const col=Fn(()=>{
     const p=positionWorld;
-    const n=normalize((noise()).xzy.mul(vec3(1.5,1,1.5)));
+    const nz=noise();
+    // shoreline: shallow turquoise shelf + animated foam band computed in the water shader (no foam meshes)
+    const fm=wn.sample(p.xz.mul(1/23).add(time.mul(vec2(1/9,-1/13))));
+    const brk=smoothstep(.34,.72,add(mul(fm.x,1.15),mul(fm.y,.6)).mul(.58).add(nz.x.mul(.12)));
+    let calm=float(0),shallowAmt=float(0),foamAmt=float(0);
+    for(let i=0;i<MAX_ISL;i++){
+      const U=shoreU[i],V=shoreV[i];
+      const dv=p.xz.sub(vec2(U.x,U.y));
+      const dist=sqrt(dot(dv,dv));
+      const x=dist.sub(U.z);                                    // signed distance from the waterline, + = seaward
+      const sw=max(V.x,1.0),fw=max(V.y,.1),str=U.w;
+      const tcl=clamp(x.div(sw),0.0,1.0);
+      const sh=pow(sub(1.0,tcl),1.7).mul(smoothstep(0.0,fw.mul(.55),x)).mul(str);
+      const q=x.sub(V.w);                                       // lapping offset precomputed per island in updWorld
+      const band=smoothstep(fw.mul(-.5),fw.mul(.15),q).mul(sub(1.0,smoothstep(fw.mul(.15),fw.mul(1.6),q)));
+      const fa=band.mul(brk.mul(.72).add(.28)).mul(str);
+      shallowAmt=max(shallowAmt,sh);
+      foamAmt=max(foamAmt,fa);
+      calm=max(calm,max(sh,band.mul(str)));
+    }
+    const calmN=sub(1.0,calm.mul(.42));                         // calmer normals inside the shore band
+    const n=normalize(nz.xzy.mul(vec3(1.5,1,1.5)).mul(vec3(calmN,1.0,calmN)));
     const toEye=cameraPosition.sub(p);
     const invD=inverseSqrt(dot(toEye,toEye));
     const eyeDir=toEye.mul(invD);
@@ -311,8 +347,11 @@ function buildWaterColor(refl){
       mirror=mix(waterHorizon,waterZenith,pow(up,.55));
       mirror=mirror.add(waterSunCol.mul(pow(max(dot(R,waterSunDir),0.0),240.0).mul(2.4)));
     }
-    const c=mix(deep,mirror.add(spec),fres);
-    return vec4(c,float(1.0));
+    const c0=mix(deep,mirror.add(spec),fres);
+    const sc=mix(waterShallowA,waterShallowB,clamp(add(.5,mul(nz.x,.7)),0.0,1.0));
+    const c1=mix(c0,sc,clamp(shallowAmt.mul(.56),0.0,1.0));
+    const c2=mix(c1,waterFoamCol,clamp(foamAmt.mul(.92),0.0,1.0));
+    return vec4(c2,float(1.0));
   });
   return col();
 }
@@ -339,40 +378,47 @@ getWaterMat();
 // ---------- islands (same ISL / groundH contract: radius r*1.15 at y=-10, peak h at the centre) ----------
 const WORLD=22000;
 const ISL=[];
-const foamTex=canvasTex(128,128,(g,w,h)=>{
-  const img=g.createImageData(w,h),d=img.data;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const dx=(x-w/2)/(w/2),dy=(y-h/2)/(h/2),r=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
-    let al=Math.max(0,Math.min(1,(r-.82)/.07))*Math.max(0,Math.min(1,(1.02-r)/.07));
-    al*=.35+.65*Math.abs(Math.sin(a*23+Math.sin(a*5)*2.5)*Math.sin(a*9+.7));
-    const i=(y*w+x)*4;d[i]=d[i+1]=d[i+2]=255;d[i+3]=Math.max(0,Math.min(255,al*175));
-  }
-  g.putImageData(img,0,0);
-});
-const foamGeo=new T.RingGeometry(1,1.13,48,3);
-const foamMat=new T.MeshBasicMaterial({map:foamTex,transparent:true,opacity:.6,depthWrite:false,side:T.DoubleSide,color:new T.Color(1.02,1.05,1.08)});
-const islandMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.94,metalness:0});
+const islandMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.94,metalness:0,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
 function islandGeo(r,h,seed,segA,segR){
   const R=r*1.15,pos=[],col=[],idx=[];
-  const c=new T.Color(),cWet=new T.Color('#a99a72'),cSand=new T.Color('#e6d3a2'),cJ1=new T.Color('#2f6d33'),cJ2=new T.Color('#4f8a3a'),cJ3=new T.Color('#6a9a45'),
+  const c=new T.Color(),cWetDeep=new T.Color('#736a52'),cWet=new T.Color('#968662'),cSand=new T.Color('#e6d3a2'),cJ1=new T.Color('#2f6d33'),cJ2=new T.Color('#4f8a3a'),cJ3=new T.Color('#6a9a45'),
     cHill=new T.Color('#3f6b3a'),cRock1=new T.Color('#746c58'),cRock2=new T.Color('#9a9384');
   const hh=Math.max(1,h);
+  const Rw=R*Math.max(.2,(hh-10)/hh);         // circular waterline radius (matches shader foam + old foam ring)
+  const shelf=clamp(R*.055,30,65);            // steep beach shelf: 0 -> -25 m over a short radial distance
+  const nA=segR;                              // rings from centre to the waterline (ring nA sits exactly at y=0)
+  const ringCount=nA+4;                       // + 3 shelf rings + flat outer skirt at -25 m
+  const shelfF=[.22,.5,1];
   const vert=(i,j)=>{
-    const u=i/segR,a=(j/segA)*TAU;
+    const a=(j/segA)*TAU;
     const radMod=1+.07*Math.sin(3*a+seed*1.3)+.04*Math.sin(5*a+seed*2.1)+.025*Math.sin(9*a+seed*3.7);
-    const d=u*R*radMod;
-    const prof=h*(1-d/R)-10;
-    let y=prof;
-    if(prof>0&&i>0){
-      // ridges below the collision profile, fading to zero at shore and peak
-      const env=Math.pow(Math.sin(Math.min(1,u)*PI),.72);
-      const n1=Math.sin(a*3+seed*2+u*11)+.6*Math.sin(a*7-seed*1.3+u*23)+.35*Math.sin(a*13+seed*4.1-u*17);
-      const ridge=.20*env*(.55+.45*Math.sin(2*a+seed+u*5))+.13*env*(.5+.5*n1*.55)+.05*env*(.5+.5*Math.sin(9*a+seed*3-u*9));
-      y=prof*(1-Math.max(0,Math.min(.46,ridge)));
+    let d,y,u=1;
+    if(i<=nA){
+      d=(i/nA)*Rw;
+      u=Math.min(1,d/(R*radMod));
+      const prof=h*(1-d/R)-10;
+      y=prof;
+      if(prof>0&&i>0){
+        // ridges below the collision profile, fading to zero at shore and peak
+        const env=Math.pow(Math.sin(Math.min(1,u)*PI),.72);
+        const n1=Math.sin(a*3+seed*2+u*11)+.6*Math.sin(a*7-seed*1.3+u*23)+.35*Math.sin(a*13+seed*4.1-u*17);
+        const ridge=.20*env*(.55+.45*Math.sin(2*a+seed+u*5))+.13*env*(.5+.5*n1*.55)+.05*env*(.5+.5*Math.sin(9*a+seed*3-u*9));
+        y=prof*(1-Math.max(0,Math.min(.46,ridge)));
+      }
+      if(i===nA)y=0;
+    }else if(i<=nA+3){
+      const f=shelfF[i-nA-1];
+      d=Rw+shelf*f;y=-25*f;
+    }else{
+      d=Math.max(R*radMod,Rw+shelf*1.05);y=-25;
     }
     pos.push(Math.cos(a)*d,y,Math.sin(a)*d);
     const yy=Math.max(0,y);
-    if(yy<10){c.copy(cWet).lerp(cSand,clamp((yy-.5)/9.5,0,1));}
+    if(yy<10){
+      // wet sand right at/below the waterline, drying to sand over the first few metres
+      const wet=clamp(yy/1.1,0,1),dry=clamp((yy-.8)/5.2,0,1);
+      c.copy(cWetDeep).lerp(cWet,wet).lerp(cSand,dry);
+    }
     else if(yy<hh*.42){const k=clamp((yy-10)/(Math.max(1,hh*.42-10)),0,1);c.copy(cSand).lerp(Math.sin(a*3+u*8+seed)>.05?cJ1:cJ2,Math.pow(k,.7));}
     else if(yy<hh*.72){const k=clamp((yy-hh*.42)/(hh*.30),0,1);const v=Math.sin(a*5+u*13+seed*2);c.copy(v>.1?cJ2:cJ3).lerp(cHill,clamp(k*.8+.2*v,0,1));}
     else{const k=clamp((yy-hh*.72)/(hh*.28),0,1);const v=.5+.5*Math.sin(a*7+u*17+seed*3);c.copy(cRock1).lerp(cHill,clamp(.5-k,0,1)*.45).lerp(cRock2,clamp(k*.7+.3*v,0,1));}
@@ -381,9 +427,9 @@ function islandGeo(r,h,seed,segA,segR){
   };
   const cy=h-10;pos.push(0,cy,0);
   c.set(cy>hh*.72?'#8a8374':'#3f6b3a');col.push(c.r,c.g,c.b);
-  for(let i=1;i<=segR;i++)for(let j=0;j<segA;j++)vert(i,j);
+  for(let i=1;i<=ringCount;i++)for(let j=0;j<segA;j++)vert(i,j);
   for(let j=0;j<segA;j++){const a=1+j,b=1+(j+1)%segA;idx.push(0,b,a);}
-  for(let i=1;i<segR;i++){
+  for(let i=1;i<ringCount;i++){
     const r0=1+(i-1)*segA,r1=1+i*segA;
     for(let j=0;j<segA;j++){const j1=(j+1)%segA;
       idx.push(r0+j,r0+j1,r1+j, r0+j1,r1+j1,r1+j);}
@@ -393,13 +439,11 @@ function islandGeo(r,h,seed,segA,segR){
   geo.setAttribute('color',new T.Float32BufferAttribute(col,3));
   geo.setIndex(idx);geo.computeVertexNormals();return geo;
 }
-for(let i=0;i<10;i++){let x,z;do{x=rnd(-.5,.5)*WORLD;z=rnd(-.5,.5)*WORLD}while(Math.hypot(x,z)<3500);
+for(let i=0;i<10&&i<MAX_ISL;i++){let x,z;do{x=rnd(-.5,.5)*WORLD;z=rnd(-.5,.5)*WORLD}while(Math.hypot(x,z)<3500);
   const r=rnd(500,1300),h=rnd(90,420),m=new T.Mesh(islandGeo(r,h,i*1.7,quality.seg[0],quality.seg[1]),islandMat);
   m.castShadow=true;m.receiveShadow=true;
   const Rs=r*1.15*Math.max(.2,(h-10)/h);
-  const foam=new T.Mesh(foamGeo,foamMat);foam.rotation.x=-PI/2;foam.scale.setScalar(Rs);foam.position.y=.35;foam.renderOrder=1;
-  m.add(foam);m.userData.foam=foam;
-  scene.add(m);ISL.push({m,bx:x,bz:z,r,h})}
+  scene.add(m);ISL.push({m,bx:x,bz:z,r,h,Rw:Rs,str:clamp(.62+h/550,.65,1),sw:clamp(Rs*.16,70,180),fw:clamp(Rs*.006,3.5,8),phase:x*.0007+z*.0011})}
 
 const puff=canvasTex(128,128,(g,w,h)=>{const gr=g.createRadialGradient(64,64,4,64,64,62);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.55,'rgba(255,255,255,.75)');gr.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=gr;g.fillRect(0,0,w,h)});
@@ -450,7 +494,12 @@ function updWorld(){
   const cx=cam.position.x,cz=cam.position.z,t=performance.now()/1000;
   sky.position.copy(cam.position);
   for(const g of CLOUDS){const b=g.userData.b,nx=wrapC(b.x,cx),nz=wrapC(b.z,cz);if(nx!==g.position.x||nz!==g.position.z){g.position.set(nx,b.y,nz)}else g.position.y=b.y}
-  for(const s of ISL){s.m.position.set(wrapC(s.bx,cx),0,wrapC(s.bz,cz));const f=s.m.userData.foam;if(f)f.rotation.z=t*.02+s.bx*.001}
+  for(const s of ISL){s.m.position.set(wrapC(s.bx,cx),0,wrapC(s.bz,cz));}
+  for(let i=0;i<MAX_ISL;i++){const s=ISL[i],U=shoreU[i].value,V=shoreV[i].value;
+    if(!s){U.set(0,0,0,0);V.set(1,.1,0,0);continue}
+    U.set(wrapC(s.bx,cx),wrapC(s.bz,cz),s.Rw,s.str);
+    V.set(s.sw,s.fw,s.phase,Math.sin(t*.7+s.phase)*s.fw*.45);
+  }
   const fp=(PL.gone&&EN)?EN.pos:PL.pos;
   sunL.position.copy(fp).addScaledVector(SUND,320);
   sunL.target.position.copy(fp);sunL.target.updateMatrixWorld();
@@ -907,7 +956,7 @@ catch(err){
   window.__ltyBooted=true;clearTimeout(window.__ltyBootTimer);
   return;
 }
-const PL=mkAir(buildSpitfire(AC.spit),SPEC.spit);resetAir(PL,SPEC.spit.fuel);
+const PL=mkAir(buildSpitfire(AC.spit),SPEC.spit);resetAir(PL,SPEC.spit.fuel);PL.gTol=GTOLS[gTolSel].tol;
 let EN=null,enModel=[],rank=RANKS[0],callsign='';
 for(let i=0;i<4;i++){const m=buildBf109(AC.bf);m.g.visible=false;enModel.push(m)}
 const AI={seen:true,why:'',t:0,cmd:{pitch:0,roll:0,yaw:0},mode:'attack',fireT:0,maneuver:null,manT:0};
@@ -922,7 +971,7 @@ function startDuel(){
   rank=RANKS[Math.min(3,rankSel+Math.floor((duel-1)/2))];callsign=CALLSIGNS[Math.floor(Math.random()*CALLSIGNS.length)];
   enModel.forEach(m=>m.g.visible=false);const mi=RANKS.indexOf(rank);EN=mkAir(enModel[mi],SPEC.bf109);
   clearWorldBits();
-  resetAir(PL,SPEC.spit.fuel);place(PL,0,1500,0,0);PL.thr=.9;PL.gTol=5.6;
+  resetAir(PL,SPEC.spit.fuel);place(PL,0,1500,0,0);PL.thr=.9;PL.gTol=GTOLS[gTolSel].tol;
   resetAir(EN,SPEC.bf109.fuel);place(EN,rnd(-160,160),1500+rnd(-120,120),-2700,PI);EN.thr=.95;EN.gTol=rank.gTol;EN.bailT=rnd(2.5,7)*(1.4-rank.smart*.6);
   oilScreen=0;hitLog=[];msgs=[];escapeT=0;bingoSaid=false;
   for(const b of BUL){b.life=0;b.m.visible=false}for(const p of PARTS){p.life=0;p.s.visible=false}
@@ -1162,7 +1211,9 @@ function systems(p,dt){
     if(!p.dead&&dm.tail<=0)loseTail(p);
     if(p!==PL&&!p.dead&&!p.bailed&&(dm.wing[0]<WING_HP*.2||dm.wing[1]<WING_HP*.2)&&Math.random()<dt*.3)bail(p,'Bailed out of a crippled plane')}
   const tol=p.gTol-(dm.pilot===1?.8:0);                                       // G-LOC: grey-out, then black-out
-  if(p.g>tol)p.bl+=(p.g-tol)*dt*.22;else p.bl=Math.max(0,p.bl-dt*(p.g<tol-1?.35:.12));
+  if(p===PL){const gl=GTOLS[gTolSel];
+    if(p.g>tol)p.bl+=(p.g-tol)*dt*gl.build;else p.bl=Math.max(0,p.bl-dt*(p.g<tol-1?gl.rec:gl.recHi));}
+  else if(p.g>tol)p.bl+=(p.g-tol)*dt*.22;else p.bl=Math.max(0,p.bl-dt*(p.g<tol-1?.35:.12));
   p.bl=Math.min(p.bl,1.3);if(p.bl>=1)p.out=true;else if(p.out&&p.bl<.5)p.out=false;if(dm.pilot>=2)p.out=true;
   emitDamage(p,dt);
 }
@@ -1429,7 +1480,8 @@ function frame(now){
 }
 const show=id=>['menu','result','pause'].forEach(x=>$(x).hidden=x!==id);
 function renderMenu(){$('mStreak').textContent=bestStreak;$('mKills').textContent=totalKills;
-  [0,1,2].forEach(i=>$('r'+i).setAttribute('aria-pressed',String(i===rankSel)));$('i0').setAttribute('aria-pressed',String(!invert));$('i1').setAttribute('aria-pressed',String(invert));renderMenuHint()}
+  [0,1,2].forEach(i=>$('r'+i).setAttribute('aria-pressed',String(i===rankSel)));$('i0').setAttribute('aria-pressed',String(!invert));$('i1').setAttribute('aria-pressed',String(invert));
+  [0,1,2].forEach(i=>$('g'+i).setAttribute('aria-pressed',String(i===gTolSel)));renderMenuHint()}
 function renderMenuHint(){$('ctrlHint').textContent=coarse?'Left thumb: flight stick. Right side: throttle lever, FIRE, and LOCK to keep the bandit in view. Fly the diamond into your gunsight circle and fire short bursts. Hide in clouds or the sun to lose him.'
   :'S / W pitch, A / D roll, Q / E rudder, Shift / Ctrl throttle, Space fire, C locks the camera on the bandit, P pauses. Put the diamond inside the gunsight circle and fire short bursts. Hide in clouds or the sun to lose him.'}
 function finishDuel(){
@@ -1448,6 +1500,7 @@ function pause(){if(state!=='fight'||paused)return;paused=true;show('pause')}
 function resume(){paused=false;last=0;show(null);for(const k in keys)keys[k]=false;firePtrs.clear();stick.on=false;thrPtr=null}
 $('rankSeg').addEventListener('click',e=>{const r=e.target.dataset.r;if(r==null)return;rankSel=+r;store.set('rank',rankSel);renderMenu()});
 $('invSeg').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;invert=i==='1';store.set('invert',invert?'1':'0');renderMenu()});
+$('gSeg').addEventListener('click',e=>{const g=e.target.dataset.g;if(g==null)return;gTolSel=+g;store.set('gtol',String(gTolSel));PL.gTol=GTOLS[gTolSel].tol;renderMenu()});
 $('fight').addEventListener('click',()=>{duel=0;streak=0;startDuel()});
 $('next').addEventListener('click',startDuel);
 $('toMenu').addEventListener('click',()=>{toMenu()});
