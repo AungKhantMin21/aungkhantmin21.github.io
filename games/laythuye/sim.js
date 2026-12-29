@@ -1,11 +1,12 @@
-import {T,PI,TAU,G,clamp,rnd,PL,EN,callsign,rank,state,GTOLS,gTolSel,AI,AX,AY,AZ,DOWN,_q,_v,_v2,_v3,_z} from './state.js';
+import {T,PI,TAU,G,clamp,rnd,PL,EN,callsign,rank,state,GTOLS,gTolSel,AI,AC,mission,setEN,setAI,AX,AY,AZ,DOWN,_q,_v,_v2,_v3,_z} from './state.js';
 import {WING_HP,TAIL_HP,FUS_HP,ENG_HP} from './data/planes.js';
 import {quality} from './renderer.js';
 import {scene,cam,puff,canvasTex,cloudInteract,groundH,setPartEmitter} from './world.js';
 import {sfx} from './audio.js';
-import {aiThink} from './ai.js';
+import {aiThink,pickTarget} from './ai.js';
 import {playerInput} from './input.js';
-import {finishDuel} from './main.js';
+import {finishMission} from './main.js';
+import {evaluateMission,missionEvent} from './missions.js';
 
 // ---------- shared duel state (live bindings; cross-module writes go through setters) ----------
 let kick=0,hitMark=0,jamMsg=0,oilScreen=0,drawKind='',hitLog=[],msgs=[],escapeT=0,bingoSaid=false,fightT=0,merged=false,minDist=1e9,endT=0,outcome=null,banner=null,hitFlash=0,shake=0,warnT=0;
@@ -123,6 +124,19 @@ const AIM_ASSIST={
  dispScale:0.8    // slightly less random dispersion while assisting
 };
 const _aaAim=new T.Vector3(),_aaDir=new T.Vector3(),_aaTo=new T.Vector3();
+const NO_TARGET={pos:new T.Vector3(),vel:new T.Vector3(),fwd:new T.Vector3(0,0,-1),speed:0,dead:true};
+let designatedT=0;
+function refreshDesignated(){
+ if(!PL||!PL.team){setEN(null);setAI(null);return}
+ let best=null,bd=Infinity;
+ for(const e of AC){
+   const p=e.p;if(e.team===PL.team||p.dead||p.gone)continue;
+   const d=PL.pos.distanceToSquared(p.pos);
+   if(d<bd||(d===bd&&(!best||e.id<best.id))){best=e;bd=d}
+ }
+ const np=best?best.p:null;
+ if(EN!==np){setEN(np);setAI(best?best.ai:null)}
+}
 function aimAssistWeight(p,g,o){
  if(!AIM_ASSIST.on||p!==PL||!EN||EN.dead||EN.gone)return 0;
  const dist=EN.pos.distanceTo(p.pos);
@@ -181,9 +195,9 @@ function testHit(tgt,b,dt){
  for(let i=0;i<hits.length;i++){const [t,k]=hits[i];applyHit(tgt,k,l0.clone().lerp(l1,t),b,i>0);
    if(tgt.dead||b.g.pw>=10||(k!=='tail'&&k!=='wL'&&k!=='wR')||Math.random()>.55)break}
  return true}
-function ignite(p){if(p.dm.fire>0)return;p.dm.fire=.01;if(p===PL){msg('FIRE! Dive hard to blow it out');shake=Math.max(shake,1)}else if(p===EN)hitNote('ON FIRE!')}
+function ignite(p){if(p.dm.fire>0)return;p.dm.fire=.01;if(p===PL){msg('FIRE! Dive hard to blow it out');shake=Math.max(shake,1)}else if(p.ac&&PL&&p.team!==PL.team)hitNote('ON FIRE!')}
 function applyHit(p,zone,h,b,through){
- const dm=p.dm,g=b.g,pw=g.pw*g.mult*(through?.7:1),big=g.pw>=10,S=p.spec,side=h.x<0?0:1;if(!through){b.own.hits+=g.mult;p.taken+=g.mult}
+ const dm=p.dm,g=b.g,pw=g.pw*g.mult*(through?.7:1),big=g.pw>=10,S=p.spec,side=h.x<0?0:1;if(!through){b.own.hits+=g.mult;p.taken+=g.mult}p.lastHitBy=b.own;
  let comp=zone;
  if(zone==='fus'){if(h.z<-2.3)comp='engine';else if(h.z>S.tank[0]&&h.z<S.tank[1]&&h.y<.55)comp='fuel';else if(h.z>S.pit[0]&&h.z<S.pit[1]&&h.y>-.15)comp='pilot'}
  else if(zone==='wL'||zone==='wR'){const ax=Math.abs(h.x),zone=ax>1&&ax<2.3&&h.z>-1.3&&h.z<.15;
@@ -218,12 +232,23 @@ function applyHit(p,zone,h,b,through){
 function hitNote(t){const l=hitLog.find(x=>x.t===t);if(l){l.n++;l.life=1.6}else{hitLog.unshift({t,n:1,life:1.6});hitLog.length=Math.min(hitLog.length,4)}}
 function msg(t){if(msgs[0]&&msgs[0].t===t){msgs[0].life=3;return}msgs.unshift({t,life:3});msgs.length=Math.min(msgs.length,3)}
 function engineDies(p,why){const dm=p.dm;if(dm.engDead)return;dm.engDead=true;dm.eng=0;dm.why=why;
- if(p===EN){p.disabled=true;if(!outcome){outcome='win';endT=7;banner={t:0,big:'ENGINE KILLED',small:`${why} · "${callsign}" is going down`}}}
- else if(p===PL)msg(`${why.toUpperCase()} · GLIDE`)}
+ if(mission&&mission.legacyDuel){
+   if(p===EN){p.disabled=true;if(!outcome){outcome='win';endT=7;banner={t:0,big:'ENGINE KILLED',small:`${why} · "${callsign}" is going down`}}}
+   else if(p===PL)msg(`${why.toUpperCase()} · GLIDE`)}
+ else{
+   missionEvent('engineDies',p,why);
+   if(p!==PL)p.disabled=true;else msg(`${why.toUpperCase()} · GLIDE`);
+ }}
 function kill(p,why,boom=true){if(p.dead)return;p.dead=true;p.dm.why=(why==='Ditched in the sea'&&p.dm.why)?p.dm.why+', then ditched in the sea':why;if(!outcome)endT=5;
  if(!p.spin)p.spin=rnd(1.5,3)*(Math.random()<.5?-1:1);if(boom){explosion(p.pos,p.vel);sfx.boom()}
- if(p===EN){if(outcome)return;outcome='win';banner={t:0,big:'SPLASH ONE!',small:p.dm.why}}
- else{if(outcome==='win')return;outcome='lose';banner={t:0,big:p.crashed?'CRASHED':'SHOT DOWN',small:p.dm.why}}}
+ if(mission&&mission.legacyDuel){
+   if(p===EN){if(outcome)return;outcome='win';banner={t:0,big:'SPLASH ONE!',small:p.dm.why}}
+   else{if(outcome==='win')return;outcome='lose';banner={t:0,big:p.crashed?'CRASHED':'SHOT DOWN',small:p.dm.why}}
+   return;
+ }
+ if(p===PL){if(outcome==='win')return;outcome='lose';banner={t:0,big:p.crashed?'CRASHED':'SHOT DOWN',small:p.dm.why};missionEvent('kill',p,why);return}
+ missionEvent('kill',p,why);
+}
 const DEBRIS=[],CHUTES=[];
 function clearWorldBits(){for(const d of DEBRIS)scene.remove(d.o);DEBRIS.length=0;for(const c of CHUTES)scene.remove(c.o);CHUTES.length=0}
 let bfDebrisGeo=null;
@@ -255,7 +280,7 @@ function loseWing(p,i){const dm=p.dm;if(dm.wingOff[i])return;dm.wingOff[i]=true;
  part(p.pos,p.vel,6,10,.4,'#ffcf80',true);p.spin=i?4.5:-4.5;kill(p,`${i?'Right':'Left'} wing shot off`,false);sfx.boom()}
 function loseTail(p){const dm=p.dm;if(dm.tailOff)return;dm.tailOff=true;detach(p,p.model.tailG);p.spin=rnd(-3,3);kill(p,'Tail shot off',false);sfx.boom()}
 const chuteGeo=new T.SphereGeometry(3.4,16,8,0,TAU,0,PI/2),chuteMat=new T.MeshStandardMaterial({color:'#ece6d2',roughness:.85,side:T.DoubleSide}),manMat=new T.MeshStandardMaterial({color:'#4a4334',roughness:.9});
-function bail(p,why){if(p.bailed)return;p.bailed=true;p.dm.pilot=3;const c=new T.Group(),can=new T.Mesh(chuteGeo,chuteMat);can.position.y=6;can.scale.y=.55;can.visible=false;c.add(can);
+function bail(p,why){if(p.bailed)return;p.bailed=true;p.dm.pilot=3;missionEvent('bail',p,why);const c=new T.Group(),can=new T.Mesh(chuteGeo,chuteMat);can.position.y=6;can.scale.y=.55;can.visible=false;c.add(can);
  c.add(new T.Mesh(new T.BoxGeometry(.5,1.6,.4),manMat));c.position.copy(p.pos).addScaledVector(p.up,2.5);scene.add(c);CHUTES.push({o:c,can,vel:p.vel.clone().multiplyScalar(.35),t:0});
  kill(p,why,false);p.spin=rnd(-1,1)}
 function stepBits(dt){
@@ -307,10 +332,12 @@ function emitDamage(p,dt){
 }
 function stepBullets(dt){
  for(const b of BUL){if(b.life<=0)continue;b.life-=dt;b.prev.copy(b.pos);b.vel.multiplyScalar(Math.exp(-b.g.drag*dt));b.vel.y-=G*dt;b.pos.addScaledVector(b.vel,dt);
-   const tgt=b.own===PL?EN:PL;
-   if(tgt&&!tgt.gone){const seg=_v.subVectors(b.pos,b.prev),l2=seg.lengthSq(),rel=_v2.subVectors(tgt.pos,b.prev);
+   for(const e of AC){
+     const tgt=e.p;if(tgt.team===b.own.team||tgt.gone)continue;
+     const seg=_v.subVectors(b.pos,b.prev),l2=seg.lengthSq(),rel=_v2.subVectors(tgt.pos,b.prev);
      const t=l2>0?clamp(rel.dot(seg)/l2,0,1):0;const cp=_v3.copy(b.prev).addScaledVector(seg,t);
-     if(cp.distanceTo(tgt.pos)<9&&testHit(tgt,b,dt))b.life=0}
+     if(cp.distanceTo(tgt.pos)<9&&testHit(tgt,b,dt)){b.life=0;break}
+   }
    if(b.life>0&&b.pos.y<0){b.life=0;if(b.vis||b.g.pw>=10)splash(b.pos,false)}
    if(b.life<=0){b.m.visible=false;continue}
    if(b.vis){b.m.position.copy(b.pos);b.m.lookAt(_v.copy(b.pos).add(b.vel))}}
@@ -322,24 +349,44 @@ function wreck(p,dt){if(p.gone)return;
  if(p.pos.y<groundH(p.pos.x,p.pos.z)+1){p.gone=true;p.model.g.visible=false;splash(p.pos,true);explosion(p.pos,_v.set(0,10,0));if(p.pos.distanceTo(PL.pos)<2500)sfx.splash()}}
 function simulate(dt){
  fightT+=dt;
- if(!PL.dead){playerInput(dt);fly(PL,dt)}else wreck(PL,dt);
- if(!EN.dead){aiThink(EN,PL,AI,rank,dt);fly(EN,dt)}else wreck(EN,dt);
- for(const p of[PL,EN]){if(!p.gone&&p.pos.y<groundH(p.pos.x,p.pos.z)+1.5){p.crashed=true;if(!p.dead)kill(p,p.dm.engDead?'Ditched in the sea':p.fuel<=0?'Ran out of fuel and ditched':groundH(p.pos.x,p.pos.z)>0?'Flew into an island':'Flew into the sea',true);p.gone=true;p.model.g.visible=false;splash(p.pos,true)}
+ for(const e of AC){
+   const p=e.p;
+   if(e.isPlayer){if(!p.dead){playerInput(dt);fly(p,dt)}else wreck(p,dt)}
+   else if(!p.dead){
+     const te=pickTarget(e,dt),tgt=te?te.p:NO_TARGET;
+     switch(e.kind){
+       case 'fighter':default:aiThink(p,tgt,e.ai,e.rank,dt);fly(p,dt);break;
+     }
+   }else wreck(p,dt);
+ }
+ for(const e of AC){const p=e.p;if(!p.gone&&p.pos.y<groundH(p.pos.x,p.pos.z)+1.5){p.crashed=true;if(!p.dead)kill(p,p.dm.engDead?'Ditched in the sea':p.fuel<=0?'Ran out of fuel and ditched':groundH(p.pos.x,p.pos.z)>0?'Flew into an island':'Flew into the sea',true);p.gone=true;p.model.g.visible=false;splash(p.pos,true)}
    systems(p,dt);p.flash=Math.max(0,(p.flash||0)-dt);
    if(!p.dead&&p.g>4.6&&p.pos.distanceTo(cam.position)<1500){const a=clamp((p.g-4.6)/2.5,0,1)*.5;
      for(const sx of[-5.4,5.4])part(_z.set(sx,-.38,-.4).applyQuaternion(p.q).add(p.pos),_v.set(0,0,0),1.1+a,1.4,.9,'#ffffff',false,a)}}
- cloudInteract(dt,[PL,EN]);
- if(!PL.dead&&!EN.dead){const d=PL.pos.distanceTo(EN.pos);if(d<minDist)minDist=d;else if(!merged&&minDist<700&&d>minDist+60){merged=true;banner={t:0,big:"FIGHT'S ON",small:'Merged · get on his six'};sfx.call()}
-   if(d<8){explosion(PL.pos,PL.vel);sfx.boom();kill(PL,'Mid-air collision',false);kill(EN,'Mid-air collision',false)}
-   if(!outcome&&AI.mode==='rtb'&&d>4500){outcome='draw';drawKind='esc';endT=4;banner={t:0,big:'BANDIT ESCAPED',small:'Low on fuel, he ran for home'}}
-   if(!outcome&&d>7000){escapeT+=dt;if(escapeT>8){outcome='draw';drawKind='dis';endT=3;banner={t:0,big:'DISENGAGED',small:'You broke off the fight'}}}else escapeT=0;
-   if(!bingoSaid&&PL.fuel<70){bingoSaid=true;msg('BINGO FUEL · TIME TO GO HOME');sfx.warn()}}
+ cloudInteract(dt,AC.map(e=>e.p));
+ const legacy=mission&&mission.legacyDuel;
+ if(legacy){
+   if(!PL.dead&&!EN.dead){const d=PL.pos.distanceTo(EN.pos);if(d<minDist)minDist=d;else if(!merged&&minDist<700&&d>minDist+60){merged=true;banner={t:0,big:"FIGHT'S ON",small:'Merged · get on his six'};sfx.call()}
+     if(d<8){explosion(PL.pos,PL.vel);sfx.boom();kill(PL,'Mid-air collision',false);kill(EN,'Mid-air collision',false)}
+     if(!outcome&&AI.mode==='rtb'&&d>4500){outcome='draw';drawKind='esc';endT=4;banner={t:0,big:'BANDIT ESCAPED',small:'Low on fuel, he ran for home'}}
+     if(!outcome&&d>7000){escapeT+=dt;if(escapeT>8){outcome='draw';drawKind='dis';endT=3;banner={t:0,big:'DISENGAGED',small:'You broke off the fight'}}}else escapeT=0;
+     if(!bingoSaid&&PL.fuel<70){bingoSaid=true;msg('BINGO FUEL · TIME TO GO HOME');sfx.warn()}}
+ }else{
+   if(!PL.dead&&!bingoSaid&&PL.fuel<70){bingoSaid=true;msg('BINGO FUEL · TIME TO GO HOME');sfx.warn()}
+   for(let i=0;i<AC.length;i++)for(let j=i+1;j<AC.length;j++){
+     const a=AC[i].p,b=AC[j].p;
+     if(a.team===b.team||a.dead||b.dead)continue;
+     if(a.pos.distanceTo(b.pos)<8){explosion(a.pos,a.vel);sfx.boom();kill(a,'Mid-air collision',false);kill(b,'Mid-air collision',false)}
+   }
+   designatedT-=dt;if(designatedT<=0){designatedT=.2;refreshDesignated()}
+ }
  stepBullets(dt);stepParts(dt);stepBits(dt);
  for(const l of hitLog)l.life-=dt;hitLog=hitLog.filter(l=>l.life>0);for(const m of msgs)m.life-=dt;msgs=msgs.filter(m=>m.life>0);
  hitFlash=Math.max(0,hitFlash-dt*1.4);hitMark=Math.max(0,hitMark-dt);shake=Math.max(0,shake-dt*2);
  if(!PL.dead){warnT-=dt;const alt=PL.pos.y-groundH(PL.pos.x,PL.pos.z);
    if(warnT<=0){if(alt<220&&PL.vel.y<-25){sfx.warn();warnT=.5}else if(PL.stall){sfx.stall();warnT=.4}}}
- if(outcome&&state==='fight'){endT-=dt;if(endT<=0)finishDuel()}
+ if(!legacy&&state==='fight')evaluateMission(dt);
+ if(outcome&&state==='fight'){endT-=dt;if(endT<=0)finishMission()}
 }
 
 // wire the particle emitter into world cloud wisps
@@ -358,5 +405,6 @@ export function setEndT(v){endT=v}
 export function setOutcome(v){outcome=v}
 export function setHitFlash(v){hitFlash=v}
 export function setBanner(v){banner=v}
+export function setDesignatedT(v){designatedT=v}
 
-export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, banner, hitFlash, shake, warnT};
+export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, banner, hitFlash, shake, warnT, refreshDesignated};

@@ -128,7 +128,10 @@ function trimSpinClip(src,start){
  out.duration=1;out.resetDuration();
  return out;
 }
+let MODEL_DATA=null;
+function getAircraftData(){return MODEL_DATA}
 async function loadAircraftModels(){
+ if(MODEL_DATA)return MODEL_DATA;
  const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);
  const [spitGLTF,bfGLTF]=await Promise.all([
    loader.loadAsync('laythuye/models/spitfire.glb'),
@@ -187,7 +190,8 @@ async function loadAircraftModels(){
    o.castShadow=!fx;o.receiveShadow=!fx;
  });
  const flyClip=bfGLTF.animations.find(a=>a.name==='FakeFly')||bfGLTF.animations[0];
- return {spit,bf:{root:bfRoot,clip:flyClip?trimSpinClip(flyClip,2):null}};
+ MODEL_DATA={spit,bf:{root:bfRoot,clip:flyClip?trimSpinClip(flyClip,2):null}};
+ return MODEL_DATA;
 }
 function buildSpitfire(D){
  const g=new T.Group();
@@ -252,4 +256,4 @@ function updatePlaneVisual(p,dt){
  }
 }
 
-export {maxAniso, loadAircraftModels, buildSpitfire, buildBf109, updatePlaneVisual};
+export {maxAniso, loadAircraftModels, getAircraftData, buildSpitfire, buildBf109, updatePlaneVisual};

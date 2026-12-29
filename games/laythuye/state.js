@@ -28,13 +28,18 @@ export const _z=new T.Vector3();
 export let PL=null;
 export let EN=null,rank=null,callsign='';
 export const enModel=[];
-export const AI={seen:true,why:'',t:0,cmd:{pitch:0,roll:0,yaw:0},mode:'attack',fireT:0,maneuver:null,manT:0};
+export function newAI(){return{seen:true,why:'',t:0,cmd:{pitch:0,roll:0,yaw:0},mode:'attack',fireT:0,maneuver:null,manT:0,ghost:null}}
+export const AC=[];
+export let AI=newAI();
 export const AUTO={t:0,cmd:{pitch:0,roll:0,yaw:0},mode:'attack',fireT:0,maneuver:null,manT:0};
-export let state='menu',paused=false,duel=0;
+export let state='menu',paused=false,duel=0,mission=null,missionSel=store.get('mission','duel');
 
 // small setter helpers for cross-module assignments
 export function setPL(v){PL=v}
 export function setEN(v){EN=v}
+export function setAI(v){AI=v}
+export function setMission(v){mission=v}
+export function setMissionSel(v){missionSel=v}
 export function setRank(v){rank=v}
 export function setCallsign(v){callsign=v}
 export function setState(v){state=v}

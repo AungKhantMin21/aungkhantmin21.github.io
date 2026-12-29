@@ -1,4 +1,4 @@
-import {T,PI,TAU,G,clamp,coarse,W,H,ins,hx,PL,EN,state,AI,rank,callsign,duel,_v,_v2,_v3} from './state.js';
+import {T,PI,TAU,G,clamp,coarse,W,H,ins,hx,PL,EN,state,AI,rank,callsign,duel,AC,mission,_v,_v2,_v3} from './state.js';
 import {WING_HP,TAIL_HP,FUS_HP,ENG_HP} from './data/planes.js';
 import {hitFlash,hitMark,hitLog,msgs,oilScreen,banner,fightT,tofFor,gunFor} from './sim.js';
 import {cam,SUND,groundH,camWhite} from './world.js';
@@ -17,7 +17,7 @@ function proj(v){_p.copy(v).project(cam);const behind=_p.z>1;return{x:(_p.x*.5+.
 function txt(t,x,y,size,col,align='left',f=mono){hx.font=f(size);hx.textAlign=align;hx.fillStyle=col;hx.fillText(t,x,y)}
 function drawHUD(){
  hx.setTransform(DPRH,0,0,DPRH,0,0);hx.clearRect(0,0,W,H);
- if(state==='menu'||!EN)return;
+ if(state==='menu'||!AC.length)return;
  if(camWhite>.02){hx.fillStyle=`rgba(240,244,248,${Math.min(.82,camWhite*.85)})`;hx.fillRect(0,0,W,H);
    hx.strokeStyle=`rgba(255,255,255,${camWhite*.35})`;hx.lineWidth=1;const t=performance.now()/1000;
    for(let i=0;i<26;i++){const y=(i*97.3+t*(220+i*13))%H,x=(i*211.7)%W;hx.beginPath();hx.moveTo(x,y);hx.lineTo(x+(x-W/2)*.08,y+(y-H/2)*.08+20);hx.stroke()}}
@@ -33,12 +33,12 @@ function drawHUD(){
    if(PL.out){hx.fillStyle='rgba(0,0,0,.88)';hx.fillRect(0,0,W,H)}}
  if(hitFlash>0){const g=hx.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.7);g.addColorStop(0,'rgba(255,40,30,0)');g.addColorStop(1,`rgba(255,40,30,${hitFlash*.6})`);hx.fillStyle=g;hx.fillRect(0,0,W,H)}
  hx.lineWidth=1.5;hx.shadowColor='rgba(0,0,0,.6)';hx.shadowBlur=3;
- const p=PL,alive=!p.dead;
+ const p=PL,alive=!p.dead,legacy=!!(mission&&mission.legacyDuel);
  if(alive){
-   const dist=p.pos.distanceTo(EN.pos),rd=EN.dead?400:clamp(dist,150,900);
+   const dist=EN?p.pos.distanceTo(EN.pos):0,rd=(!EN||EN.dead)?400:clamp(dist,150,900);
    const ret=proj(_v.copy(p.fwd).multiplyScalar(rd).add(p.pos));
    let solution=false;
-   if(!EN.dead&&dist<1100){const tof=tofFor(gunFor(p),dist);const aimPt=_v2.copy(EN.pos).addScaledVector(_v3.subVectors(EN.vel,p.vel),tof);aimPt.y+=.5*G*tof*tof;
+   if(EN&&!EN.dead&&dist<1100){const tof=tofFor(gunFor(p),dist);const aimPt=_v2.copy(EN.pos).addScaledVector(_v3.subVectors(EN.vel,p.vel),tof);aimPt.y+=.5*G*tof*tof;
      const ang=p.fwd.angleTo(_v3.subVectors(aimPt,p.pos));solution=ang<.022&&dist<800;
      const ld=proj(aimPt);if(!ld.behind){hx.strokeStyle=solution?WARN:AMB;hx.lineWidth=2;hx.beginPath();hx.moveTo(ld.x,ld.y-9);hx.lineTo(ld.x+9,ld.y);hx.lineTo(ld.x,ld.y+9);hx.lineTo(ld.x-9,ld.y);hx.closePath();hx.stroke();
        hx.beginPath();hx.arc(ld.x,ld.y,2,0,TAU);hx.fillStyle=solution?WARN:AMB;hx.fill()}
@@ -51,20 +51,22 @@ function drawHUD(){
      if(p.jam)txt('BARRELS OVERHEATED',ret.x,ret.y+52,14,WARN,'center');else if(solution)txt('SHOOT',ret.x,ret.y+52,13,WARN,'center');
      hitLog.forEach((l,i)=>txt(l.t+(l.n>1?` ×${l.n}`:''),ret.x+44,ret.y-14+i*15,12,`rgba(255,255,255,${Math.min(1,l.life*1.5)})`))}
  }
- // enemy marker
- if(EN&&!EN.gone){const e=proj(EN.pos),dist=(p.gone?cam.position:p.pos).distanceTo(EN.pos),inView=!e.behind&&e.x>20&&e.x<W-20&&e.y>20&&e.y<H-20;
-   const col=EN.dead?'#999':EN.inCloud?'rgba(255,90,79,.45)':WARN;
+ // enemy marker(s)
+ const markTarget=t=>{if(!t||t.gone)return;const e=proj(t.pos),dist=(p.gone?cam.position:p.pos).distanceTo(t.pos),inView=!e.behind&&e.x>20&&e.x<W-20&&e.y>20&&e.y<H-20;
+   const col=t.dead?'#999':t.inCloud?'rgba(255,90,79,.45)':WARN;
    if(inView){const s=clamp(1800/dist*6,10,34);hx.strokeStyle=col;hx.lineWidth=1.6;
      for(const [sx,sy] of[[-1,-1],[1,-1],[1,1],[-1,1]]){hx.beginPath();hx.moveTo(e.x+sx*s,e.y+sy*s*.5);hx.lineTo(e.x+sx*s,e.y+sy*s);hx.lineTo(e.x+sx*s*.5,e.y+sy*s);hx.stroke()}
-     txt((EN.inCloud&&!EN.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`),e.x,e.y+s+16,13,col,'center');
-     const cues=[];const ed=EN.dm;if(ed.fire>0&&!EN.bailed)cues.push('BURNING');if(EN.bailed)cues.push('PILOT BAILED');else if(ed.pilot===2)cues.push('NO CONTROL');
-     if(ed.engDead)cues.push('ENGINE DEAD');else if(ed.cool>0&&ed.coolVol>0)cues.push('GLYCOL');if(EN.leak>.05&&!ed.fire)cues.push('FUEL LEAK');if(!ed.engDead&&ed.eng<ENG_HP*.5)cues.push('SMOKING');
+     txt((t.inCloud&&!t.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`),e.x,e.y+s+16,13,col,'center');
+     const cues=[];const ed=t.dm;if(ed.fire>0&&!t.bailed)cues.push('BURNING');if(t.bailed)cues.push('PILOT BAILED');else if(ed.pilot===2)cues.push('NO CONTROL');
+     if(ed.engDead)cues.push('ENGINE DEAD');else if(ed.cool>0&&ed.coolVol>0)cues.push('GLYCOL');if(t.leak>.05&&!ed.fire)cues.push('FUEL LEAK');if(!ed.engDead&&ed.eng<ENG_HP*.5)cues.push('SMOKING');
      if(cues.length)txt(cues.slice(0,2).join(' · '),e.x,e.y+s+30,11,AMB,'center')}
-   else if(!EN.dead){let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
+   else if(!t.dead){let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
      const a=Math.atan2(dy,dx),R=Math.min(W,H)*.36,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.85;
      hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=WARN;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-10);hx.lineTo(-3,0);hx.lineTo(-8,10);hx.closePath();hx.fill();hx.restore();
-     const clock=((Math.round(Math.atan2(_v.subVectors(EN.pos,p.pos).dot(p.right),_v.subVectors(EN.pos,p.pos).dot(p.fwd))/(PI/6))+12)%12)||12;
-     txt(`${clock} o'clock · ${dist<1000?Math.round(dist)+' m':(dist/1000).toFixed(1)+' km'}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN,'center')}}
+     const clock=((Math.round(Math.atan2(_v.subVectors(t.pos,p.pos).dot(p.right),_v.subVectors(t.pos,p.pos).dot(p.fwd))/(PI/6))+12)%12)||12;
+     txt(`${clock} o'clock · ${dist<1000?Math.round(dist)+' m':(dist/1000).toFixed(1)+' km'}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN,'center')}};
+ if(legacy)markTarget(EN);
+ else for(const e of AC){if(e.team===p.team)continue;const t=e.p;if(t.dead||t.gone)continue;markTarget(t)}
  if(alive){
    const L=ins.l+18,top=ins.t+18;
    // left: speed + G, right column: altitude
@@ -85,10 +87,15 @@ function drawHUD(){
    const warn=t=>{if(blink)txt(t,W/2,wy,22,WARN,'center',disp);wy+=28};
    const galt=p.pos.y-groundH(p.pos.x,p.pos.z);
    if(galt<220&&p.vel.y<-25)warn('PULL UP');if(p.dm.fire>0)warn('FIRE · DIVE!');if(p.bl>.6&&!p.out)warn('BLACKING OUT');
-   if(!AI.seen&&!EN.dead)txt(AI.why==='sun'?'HIDDEN IN THE SUN · HE LOST YOU':'HIDDEN IN CLOUD · HE LOST YOU',W/2,ins.t+120,14,HUDC,'center');if(p.stall)warn('STALL');if(!p.guns.some(g=>g.left>0))warn('OUT OF AMMO');
+   if(AI&&!AI.seen&&EN&&!EN.dead)txt(AI.why==='sun'?'HIDDEN IN THE SUN · HE LOST YOU':'HIDDEN IN CLOUD · HE LOST YOU',W/2,ins.t+120,14,HUDC,'center');if(p.stall)warn('STALL');if(!p.guns.some(g=>g.left>0))warn('OUT OF AMMO');
  }
- // top centre: duel status
- txt(`DUEL ${duel} · ${rank.n.toUpperCase()} "${callsign.toUpperCase()}"`,W/2,ins.t+22,13,HUDC,'center');
+ // top centre: mission status
+ if(legacy)txt(`DUEL ${duel} · ${rank.n.toUpperCase()} "${callsign.toUpperCase()}"`,W/2,ins.t+22,13,HUDC,'center');
+ else{const n=AC.filter(e=>e.team!==PL.team&&!e.p.dead&&!e.p.gone).length;
+   txt(`${(mission&&mission.title||'SKIRMISH').toUpperCase()} · BANDITS ${n}`,W/2,ins.t+22,13,HUDC,'center');
+   const o=mission&&mission.objectives&&mission.objectives[0];
+   if(o){const dead=AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)).length;
+     txt(`OBJECTIVE · ${o.text.toUpperCase()} ${Math.min(dead,o.count)}/${o.count}`,W/2,ins.t+58,11,HUDC,'center')}}
  txt(`${Math.floor(fightT/60)}:${String(Math.floor(fightT%60)).padStart(2,'0')}`,W/2,ins.t+40,13,HUDC,'center');
  if(fightT<9&&!PL.dead){hx.globalAlpha=Math.min(1,9-fightT);txt(coarse?'Left thumb flies · right side: throttle, FIRE, LOCK':'S/W pitch · A/D roll · Shift/Ctrl throttle · Space fire · C lock view',W/2,H-ins.b-(coarse?64:70),12,'#eef3ea','center');
    txt('Put the ◇ in your gunsight · fire short bursts',W/2,H-ins.b-(coarse?48:52),12,'#eef3ea','center');hx.globalAlpha=1}

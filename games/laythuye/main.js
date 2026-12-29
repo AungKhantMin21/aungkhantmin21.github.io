@@ -1,6 +1,6 @@
 import * as TSL from 'three/tsl';
 import {bloom} from 'three/addons/tsl/display/BloomNode.js';
-import {T,rnd,coarse,store,GTOLS,$,PL,EN,rank,callsign,enModel,state,paused,duel,rankSel,gTolSel,invert,setPL,setRank,setState,setPaused,setDuel,setRankSel,setGTolSel,setInvert,W,H,setW,setH,setIns,AX,AY,_q,_v,_v2,_v3} from './state.js';
+import {T,rnd,coarse,store,GTOLS,$,PL,EN,rank,callsign,enModel,state,paused,duel,rankSel,gTolSel,invert,AC,mission,missionSel,setPL,setEN,setAI,setRank,setState,setPaused,setDuel,setRankSel,setGTolSel,setInvert,setMission,setMissionSel,W,H,setW,setH,setIns,AX,AY,_q,_v,_v2,_v3} from './state.js';
 import {renderer,PRESETS,PRESET_ORDER,quality,qName,pixelScale,setQName,setQuality,setPixelScale} from './renderer.js';
 import {scene,cam,getWaterMat,sunL,updWorld,cloudInteract} from './world.js';
 import {loadAircraftModels,buildSpitfire,buildBf109,updatePlaneVisual} from './models.js';
@@ -10,7 +10,8 @@ import {drawHUD,setDPRH} from './hud.js';
 import {probe,clearInput,lockCam,initInput} from './input.js';
 import {SPEC} from './data/planes.js';
 import {loops,sfx} from './audio.js';
-import {startDuel} from './missions.js';
+import {startMission,missionObjective} from './missions.js';
+import {MISSIONS,DEFAULT_MISSION} from './data/missions.js';
 
 let streak=0,bestStreak=+store.get('best',0)||0,totalKills=+store.get('kills',0)||0;
 
@@ -22,7 +23,7 @@ function updCam(dt,menu){
  const p=PL;let target,lookAt,up=_v3.copy(p.up);
  if(menu){menuT+=dt;const a=menuT*.18;target=_v.set(Math.sin(a)*16,4+Math.sin(menuT*.3)*2,Math.cos(a)*16).add(p.pos);lookAt=_v2.copy(p.pos);up.set(0,1,0);
    cam.position.copy(target);cam.up.copy(up);cam.lookAt(lookAt);return}
- const focus=(p.dead&&p.gone)?EN:p;
+ const focus=(p.dead&&p.gone)?(EN||p):p;
  if((lockCam||p.dead)&&EN&&!(EN.dead&&EN.gone)&&!(p.dead&&p.gone)){
    const src=p.dead?EN:p,dst=p.dead?(p.gone?null:p):EN;
    if(dst){const dir=_v.subVectors(dst.pos,src.pos).normalize();
@@ -44,34 +45,55 @@ function updCam(dt,menu){
 const show=id=>['menu','result','pause'].forEach(x=>$(x).hidden=x!==id);
 function renderMenu(){$('mStreak').textContent=bestStreak;$('mKills').textContent=totalKills;
  [0,1,2].forEach(i=>$('r'+i).setAttribute('aria-pressed',String(i===rankSel)));$('i0').setAttribute('aria-pressed',String(!invert));$('i1').setAttribute('aria-pressed',String(invert));
- [0,1,2].forEach(i=>$('g'+i).setAttribute('aria-pressed',String(i===gTolSel)));renderMenuHint()}
+ [0,1,2].forEach(i=>$('g'+i).setAttribute('aria-pressed',String(i===gTolSel)));
+ const def=MISSIONS[missionSel]||MISSIONS[DEFAULT_MISSION];
+ const eb=document.querySelector('#menu .eyebrow');if(eb)eb.textContent=def.eyebrow;
+ if(window.__ltySub){window.__ltySub.textContent=def.brief;window.__ltySub.classList.remove('loading')}
+ document.querySelectorAll('#missionSeg [data-m]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===missionSel)));
+ renderMenuHint()}
 function renderMenuHint(){$('ctrlHint').textContent=coarse?'Left thumb: flight stick. Right side: throttle lever, FIRE, and LOCK to keep the bandit in view. Fly the diamond into your gunsight circle and fire short bursts. Hide in clouds or the sun to lose him.'
  :'S / W pitch, A / D roll, Q / E rudder, Shift / Ctrl throttle, Space fire, C locks the camera on the bandit, P pauses. Put the diamond inside the gunsight circle and fire short bursts. Hide in clouds or the sun to lose him.'}
-function finishDuel(){
- setState('end');const win=outcome==='win',draw=outcome==='draw';
- if(win){streak++;totalKills++;store.set('kills',totalKills);if(streak>bestStreak){bestStreak=streak;store.set('best',bestStreak)}sfx.win()}else if(!draw){streak=0;setDuel(0)}else setDuel(duel-1);
+function addBanditDown(){totalKills++;store.set('kills',totalKills)}
+function finishMission(){
+ setState('end');const win=outcome==='win',draw=outcome==='draw',legacy=!!(mission&&mission.legacyDuel);
+ if(legacy){
+   if(win){streak++;totalKills++;store.set('kills',totalKills);if(streak>bestStreak){bestStreak=streak;store.set('best',bestStreak)}sfx.win()}else if(!draw){streak=0;setDuel(0)}else setDuel(duel-1);
+ }else if(win)sfx.win();
  $('rEyebrow').textContent=win?'Debrief · victory':draw?'Debrief · no kill':'Debrief · lost';
- $('rTitle').textContent=win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(PL.crashed&&!Object.keys(PL.dm.log).length?'You crashed':'Shot down');
+ const crashed=PL.crashed&&!Object.keys(PL.dm.log).length;
+ $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':crashed?'You crashed':'Shot down');
  const fmt=log=>Object.entries(log).filter(([k])=>k).map(([k,n])=>`${k.toLowerCase()} ×${n}`).join(', ')||'none';
  const used=g=>g.ammo-g.left,c20=PL.guns.filter(g=>g.pw>=10).reduce((a,g)=>a+used(g),0),c303=PL.guns.filter(g=>g.pw<10).reduce((a,g)=>a+used(g),0);
- $('rSub').textContent=(win?`${EN.dm.why}. `:draw?'':`${PL.dm.why}. `)+`Your hits on him: ${fmt(EN.dm.log)}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+ if(legacy){
+   $('rSub').textContent=(win?`${EN.dm.why}. `:draw?'':`${PL.dm.why}. `)+`Your hits on him: ${fmt(EN.dm.log)}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+ }else{
+   const st=missionObjective();
+   const enemyP=EN||(AC.find(e=>e.team!==PL.team)||{}).p;
+   const objLine=st?`Objectives: ${st.text} — ${st.done?'done':'failed'}. `:'';
+   const why=win&&enemyP?`${enemyP.dm.why}. `:(!win&&!crashed?`${PL.dm.why}. `:'');
+   $('rSub').textContent=objLine+why+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+ }
  $('rTime').textContent=`${Math.floor(fightT/60)}:${String(Math.floor(fightT%60)).padStart(2,'0')}`;
  $('rAcc').textContent=PL.shots?Math.round(PL.hits/PL.shots*100)+'%':'—';$('rHull').textContent=String(PL.taken);$('rStreak').textContent=streak;
- $('next').textContent=win?'Next bandit':draw?'Fight again':'Fight again';show('result');$('hudbtns').hidden=true;
+ $('next').textContent=legacy?(win?'Next bandit':draw?'Fight again':'Fight again'):'Fight again';show('result');$('hudbtns').hidden=true;
 }
 function pause(){if(state!=='fight'||paused)return;setPaused(true);show('pause')}
 function resume(){setPaused(false);last=0;show(null);clearInput()}
-function toMenu(){setState('menu');setDuel(0);show('menu');$('hudbtns').hidden=true;if(EN)EN.model.g.visible=false;clearWorldBits();resetAir(PL,300);
- for(const b of BUL){b.life=0;b.m.visible=false}place(PL,PL.pos.x,1500,PL.pos.z,0);PL.model.g.visible=true;renderMenu()}
+function toMenu(){setState('menu');setDuel(0);show('menu');$('hudbtns').hidden=true;
+ for(const e of AC)if(!e.isPlayer)e.p.model.g.visible=false;if(EN)EN.model.g.visible=false;enModel.forEach(m=>m.g.visible=false);
+ clearWorldBits();resetAir(PL,300);
+ for(const b of BUL){b.life=0;b.m.visible=false}place(PL,PL.pos.x,1500,PL.pos.z,0);PL.model.g.visible=true;
+ AC.length=0;PL.ac=null;PL.team=null;setEN(null);setAI(null);setMission(null);renderMenu()}
 function initUI(){
  $('rankSeg').addEventListener('click',e=>{const r=e.target.dataset.r;if(r==null)return;setRankSel(+r);store.set('rank',rankSel);renderMenu()});
  $('invSeg').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;setInvert(i==='1');store.set('invert',invert?'1':'0');renderMenu()});
  $('gSeg').addEventListener('click',e=>{const g=e.target.dataset.g;if(g==null)return;setGTolSel(+g);store.set('gtol',String(gTolSel));PL.gTol=GTOLS[gTolSel].tol;renderMenu()});
- $('fight').addEventListener('click',()=>{setDuel(0);streak=0;startDuel()});
- $('next').addEventListener('click',startDuel);
+ $('missionSeg').addEventListener('click',e=>{const m=e.target.dataset.m;if(m==null||!MISSIONS[m])return;setMissionSel(m);store.set('mission',m);renderMenu()});
+ $('fight').addEventListener('click',()=>{if(missionSel==='duel'){setDuel(0);streak=0}startMission(missionSel)});
+ $('next').addEventListener('click',()=>startMission((mission&&mission.id)||missionSel));
  $('toMenu').addEventListener('click',()=>{toMenu()});
  $('pauseBtn').addEventListener('click',pause);$('resume').addEventListener('click',resume);
- $('quit').addEventListener('click',()=>{setPaused(false);streak=0;toMenu()});
+ $('quit').addEventListener('click',()=>{setPaused(false);if(mission&&mission.legacyDuel)streak=0;toMenu()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 }
 
@@ -107,7 +129,7 @@ function adapt(rawDt){
 // high-altitude contrails (visual only)
 let trailT=0;const _tr=new T.Vector3();
 function contrails(dt){trailT-=dt;if(trailT>0)return;trailT=.09;
- for(const p of [PL,EN]){if(!p||p.gone||p.dead)continue;
+ for(const e of AC){const p=e.p;if(!p||p.gone||p.dead)continue;
    if(p.pos.y>=4400){for(const sx of[-4.8,4.8]){_tr.set(sx,.0,.6).applyQuaternion(p.q).add(p.pos);
      part(_tr,p.vel,rnd(1.2,1.8),rnd(3,5),rnd(2.2,3.2),'#eef3f8',false,.32)}}
    else if(p.pos.y<110){_tr.set(p.pos.x,rnd(.6,1.6),p.pos.z);             // low-level white wake over the sea
@@ -124,7 +146,7 @@ function frame(now){
  const rawDt=last?(now-last)/1000:1/60;
  const dt=Math.min(.033,rawDt);last=now;
  if(state==='fight'||state==='end'){if(!paused&&!portrait()){const n=2;for(let i=0;i<n;i++)simulate(dt/n);if(banner){banner.t+=dt;if(banner.t>3)setBanner(null)}}
-   for(const p of[PL,EN]){p.model.g.position.copy(p.pos);p.model.g.quaternion.copy(p.q);p.model.prop.rotation.z+=dt*(p.dm.engDead||p.fuel<=0?p.speed*.06:20+p.power*40);updatePlaneVisual(p,dt)}
+   for(const e of AC){const p=e.p;p.model.g.position.copy(p.pos);p.model.g.quaternion.copy(p.q);p.model.prop.rotation.z+=dt*(p.dm.engDead||p.fuel<=0?p.speed*.06:20+p.power*40);updatePlaneVisual(p,dt)}
    updCam(dt,false);loops(!paused&&!portrait());if(!paused)contrails(dt)}
  else{PL.in.pitch=PL.in.roll=PL.in.yaw=0;PL.thr=.8;PL.fuel=300;fly(PL,dt);if(PL.pos.y<1200||PL.pos.y>1700){PL.pos.y=1500}
    PL.model.g.position.copy(PL.pos);PL.model.g.quaternion.copy(PL.q);PL.model.prop.rotation.z+=dt*45;updatePlaneVisual(PL,dt);updCam(dt,true);cloudInteract(dt,[PL]);stepParts(dt);loops(false)}
@@ -146,11 +168,12 @@ async function boot(){
     setRank(RANKS[0]);
     for(let i=0;i<4;i++){const m=buildBf109(AC.bf);m.g.visible=false;enModel.push(m)}
     initInput();initUI();
-    resize();place(PL,0,1500,0,0);renderMenu();show('menu');
-window.__ltyRestoreSub();window.__ltyBooted=true;clearTimeout(window.__ltyBootTimer);
+    if(!MISSIONS[missionSel])setMissionSel(DEFAULT_MISSION);
+    resize();place(PL,0,1500,0,0);window.__ltyRestoreSub();renderMenu();show('menu');
+window.__ltyBooted=true;clearTimeout(window.__ltyBootTimer);
 requestAnimationFrame(frame);
   }catch(err){console.error(err);window.__ltyFail("This game needs WebGPU or WebGL 2. Check your browser or add ?webgl and try again.")}
 }
 boot();
 
-export {show, finishDuel, pause, resume, camOff, frame};
+export {show, finishMission, addBanditDown, pause, resume, camOff, frame};

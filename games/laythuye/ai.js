@@ -1,4 +1,4 @@
-import {T,G,clamp,rnd,_q,_v,_v2,_v3,AY} from './state.js';
+import {T,G,clamp,rnd,_q,_v,_v2,_v3,AY,AC,mission} from './state.js';
 import {SUND,groundH} from './world.js';
 import {tofFor,gunFor,runGuns} from './sim.js';
 
@@ -9,6 +9,26 @@ const RANKS=[
  {n:'Ace',react:.13,err:.006,gMax:6.8,gTol:6,cone:.025,range:600,lead:1,smart:.9},
  {n:'Legend',react:.08,err:.004,gMax:7.3,gTol:6.3,cone:.02,range:650,lead:1,smart:1}];
 const CALLSIGNS=['Grey Wolf','Red Fox','Viper','Iron Hawk','Shadow','Hammer','Black Kite','Night Owl','Falke','Storm'];
+
+// ---------- target selection (Duel never re-picks: the enemy always targets the player) ----------
+function pickTarget(entry,dt){
+ if(mission&&mission.legacyDuel){for(const e of AC)if(e.isPlayer)return e;return null}
+ const ai=entry.ai;if(!ai)return null;
+ ai.nextPick=(ai.nextPick??0)-dt;
+ let cur=entry.target||null;
+ if(cur&&(cur.p.dead||cur.p.gone)){cur=null;ai.nextPick=0}
+ if(ai.nextPick>0)return cur;
+ let best=null,bd=Infinity;
+ for(const e of AC){
+   if(e===entry||e.team===entry.team)continue;
+   const p=e.p;if(p.dead||p.gone)continue;
+   const d=entry.p.pos.distanceToSquared(p.pos);
+   if(d<bd||(d===bd&&(!best||e.id<best.id))){best=e;bd=d}
+ }
+ ai.nextPick=1.5+Math.random()*1.5;
+ if(best!==entry.target){ai.ghost=null;entry.target=best}
+ return best;
+}
 
 // ---------- enemy pilot ----------
 function canSee(me,tg){if(tg.dead)return true;const d=me.pos.distanceTo(tg.pos);
@@ -72,4 +92,4 @@ function aiThink(me,real,AI,rank,dt){
  runGuns(me,AI.fireT>0&&!me.out,dt,rank.err*(hurt?1.6:1));
 }
 
-export {RANKS, CALLSIGNS, canSee, aiThink};
+export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget};
