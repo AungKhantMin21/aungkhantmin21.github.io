@@ -867,26 +867,33 @@ function fly(p,dt){
   p.pos.addScaledVector(p.vel,dt);
 }
 // ---------- aim assist (player only) ----------
+// Anchored on the bandit aircraft itself (not the lead pip): sight on/near the plane
+// body gets a modest bend toward the lead-corrected intercept; sight off the plane gets nothing.
 const AIM_ASSIST={
   on:true,
   rangeFull:350,   // m — full strength inside this
   rangeZero:900,   // m — no assist beyond
-  coneFull:0.045,  // rad (~2.6°) — full strength inside this angular offset from nose to lead point
-  coneZero:0.125,  // rad (~7.2°) — no assist beyond this
-  maxBlend:0.32,   // at most 32% of the way from the bullet direction to the lead point (never 1)
+  coneFull:0.03,   // rad (~1.7°) — full strength inside this offset beyond the aircraft silhouette edge
+  coneZero:0.11,   // rad (~6.3°) — no assist beyond this offset beyond the silhouette edge
+  bodyHalf:6.0,    // m — half wingspan used to estimate the aircraft's apparent size
+  bodyMin:0.03,    // rad — clamp for apparent-radius allowance (~1.7°)
+  bodyMax:0.14,    // rad — clamp for apparent-radius allowance (~8°)
+  maxBlend:0.7,    // at most 70% of the way from the bullet direction to the lead point (never 1)
   dispScale:0.8    // slightly less random dispersion while assisting
 };
-const _aaAim=new T.Vector3(),_aaDir=new T.Vector3();
+const _aaAim=new T.Vector3(),_aaDir=new T.Vector3(),_aaTo=new T.Vector3();
 function aimAssistWeight(p,g,o){
   if(!AIM_ASSIST.on||p!==PL||!EN||EN.dead||EN.gone)return 0;
   const dist=EN.pos.distanceTo(p.pos);
   if(dist>=AIM_ASSIST.rangeZero)return 0;
+  const offBody=p.fwd.angleTo(_aaTo.subVectors(EN.pos,p.pos));
+  const rBody=clamp(Math.atan(AIM_ASSIST.bodyHalf/Math.max(dist,1)),AIM_ASSIST.bodyMin,AIM_ASSIST.bodyMax);
+  const off=Math.max(0,offBody-rBody);
+  if(off>=AIM_ASSIST.coneZero)return 0;
   const tof=tofFor(g,dist);
   _aaAim.copy(EN.pos).addScaledVector(_aaDir.subVectors(EN.vel,p.vel),tof);
   _aaAim.y+=.5*G*tof*tof;
   _aaDir.subVectors(_aaAim,o).normalize();
-  const off=p.fwd.angleTo(_aaDir);
-  if(off>=AIM_ASSIST.coneZero)return 0;
   const s=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
   return s(AIM_ASSIST.rangeZero,AIM_ASSIST.rangeFull,dist)*s(AIM_ASSIST.coneZero,AIM_ASSIST.coneFull,off);
 }
