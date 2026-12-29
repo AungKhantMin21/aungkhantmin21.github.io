@@ -866,6 +866,30 @@ function fly(p,dt){
   p.vel.copy(p.fwd).multiplyScalar(p.speed);p.vel.y-=p.sink;
   p.pos.addScaledVector(p.vel,dt);
 }
+// ---------- aim assist (player only) ----------
+const AIM_ASSIST={
+  on:true,
+  rangeFull:350,   // m — full strength inside this
+  rangeZero:900,   // m — no assist beyond
+  coneFull:0.045,  // rad (~2.6°) — full strength inside this angular offset from nose to lead point
+  coneZero:0.125,  // rad (~7.2°) — no assist beyond this
+  maxBlend:0.32,   // at most 32% of the way from the bullet direction to the lead point (never 1)
+  dispScale:0.8    // slightly less random dispersion while assisting
+};
+const _aaAim=new T.Vector3(),_aaDir=new T.Vector3();
+function aimAssistWeight(p,g,o){
+  if(!AIM_ASSIST.on||p!==PL||!EN||EN.dead||EN.gone)return 0;
+  const dist=EN.pos.distanceTo(p.pos);
+  if(dist>=AIM_ASSIST.rangeZero)return 0;
+  const tof=tofFor(g,dist);
+  _aaAim.copy(EN.pos).addScaledVector(_aaDir.subVectors(EN.vel,p.vel),tof);
+  _aaAim.y+=.5*G*tof*tof;
+  _aaDir.subVectors(_aaAim,o).normalize();
+  const off=p.fwd.angleTo(_aaDir);
+  if(off>=AIM_ASSIST.coneZero)return 0;
+  const s=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+  return s(AIM_ASSIST.rangeZero,AIM_ASSIST.rangeFull,dist)*s(AIM_ASSIST.coneZero,AIM_ASSIST.coneFull,off);
+}
 let sndGun=0,sndMg=0,sndE=0;
 function runGuns(p,trigger,dt,err){
   for(const g of p.guns){
@@ -875,7 +899,9 @@ function runGuns(p,trigger,dt,err){
 function fireRound(p,g,err){
   const o=_v.set(g.off[0],g.off[1],g.off[2]).applyQuaternion(p.q).add(p.pos);
   const d=g.conv?_v2.copy(p.fwd).multiplyScalar(g.conv).add(p.pos).sub(o).normalize():_v2.copy(p.fwd);
-  const e=err+.0012;d.x+=rnd(-e,e);d.y+=rnd(-e,e);d.z+=rnd(-e,e);d.normalize();
+  const aw=aimAssistWeight(p,g,o);
+  const e=(err+.0012)*(aw>0?AIM_ASSIST.dispScale:1);d.x+=rnd(-e,e);d.y+=rnd(-e,e);d.z+=rnd(-e,e);d.normalize();
+  if(aw>0)d.lerp(_aaDir,AIM_ASSIST.maxBlend*aw).normalize();
   g.n++;const vis=g.n%g.trace===0;
   bullet(o,_v3.copy(d).multiplyScalar(g.v).add(p.vel),p,g,vis);p.shots+=g.mult;
   p.recoil=(p.recoil||0)+g.recoil*60;
