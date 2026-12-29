@@ -75,10 +75,17 @@ function drawHUD(){
    if(e.team!==p.team||e.kind!=='bomber')continue;
    const t=e.p;if(!t||t.dead||t.gone)continue;
    const e2=proj(t.pos),dist=(p.gone?cam.position:p.pos).distanceTo(t.pos);
-   if(e2.behind||e2.x<20||e2.x>W-20||e2.y<20||e2.y>H-20)continue;
-   const r=5;hx.strokeStyle=HUDC;hx.lineWidth=1.4;
-   hx.beginPath();hx.moveTo(e2.x,e2.y-r);hx.lineTo(e2.x+r,e2.y);hx.lineTo(e2.x,e2.y+r);hx.lineTo(e2.x-r,e2.y);hx.closePath();hx.stroke();
-   label(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`,e2.x,e2.y+r+15,11,HUDC);
+   const dTxt=dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`;
+   if(e2.behind||e2.x<20||e2.x>W-20||e2.y<20||e2.y>H-20){
+     let dx=e2.x-W/2,dy=e2.y-H/2;if(e2.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
+     const a=Math.atan2(dy,dx),R=Math.min(W,H)*.36,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.85;
+     hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=HUDC;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-10);hx.lineTo(-3,0);hx.lineTo(-8,10);hx.closePath();hx.fill();hx.restore();
+     label(`BOMBER ${dTxt}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,11,HUDC);
+   }else{
+     const r=5;hx.strokeStyle=HUDC;hx.lineWidth=1.4;
+     hx.beginPath();hx.moveTo(e2.x,e2.y-r);hx.lineTo(e2.x+r,e2.y);hx.lineTo(e2.x,e2.y+r);hx.lineTo(e2.x-r,e2.y);hx.closePath();hx.stroke();
+     label(dTxt,e2.x,e2.y+r+15,11,HUDC);
+   }
  }
  // harbour target marker (Intercept)
  if(state==='fight'&&mission&&mission.harbour){
