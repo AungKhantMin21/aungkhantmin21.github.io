@@ -1,6 +1,6 @@
 import * as TSL from 'three/tsl';
 import {bloom} from 'three/addons/tsl/display/BloomNode.js';
-import {T,rnd,coarse,store,GTOLS,$,PL,EN,rank,callsign,enModel,state,paused,duel,rankSel,gTolSel,invert,AC,mission,missionSel,setPL,setEN,setAI,setRank,setState,setPaused,setDuel,setRankSel,setGTolSel,setInvert,setMission,setMissionSel,W,H,setW,setH,setIns,AX,AY,_q,_v,_v2,_v3} from './state.js';
+import {T,rnd,coarse,store,GTOLS,$,PL,EN,rank,callsign,enModel,state,paused,duel,rankSel,gTolSel,invert,AC,mission,missionSel,customCfg,setCustomCfg,setPL,setEN,setAI,setRank,setState,setPaused,setDuel,setRankSel,setGTolSel,setInvert,setMission,setMissionSel,W,H,setW,setH,setIns,AX,AY,_q,_v,_v2,_v3} from './state.js';
 import {renderer,PRESETS,PRESET_ORDER,quality,qName,pixelScale,setQName,setQuality,setPixelScale} from './renderer.js';
 import {scene,cam,getWaterMat,sunL,updWorld,cloudInteract} from './world.js';
 import {loadAircraftModels,buildSpitfire,buildBf109,updatePlaneVisual} from './models.js';
@@ -11,7 +11,7 @@ import {probe,clearInput,lockCam,initInput} from './input.js';
 import {SPEC} from './data/planes.js';
 import {loops,sfx} from './audio.js';
 import {startMission,missionObjective} from './missions.js';
-import {MISSIONS,DEFAULT_MISSION} from './data/missions.js';
+import {MISSIONS,DEFAULT_MISSION,CUSTOM_DEFAULTS,CUSTOM_CAP,CUSTOM_CAP_COARSE,clampCustom,customRange} from './data/missions.js';
 
 let streak=0,bestStreak=+store.get('best',0)||0,totalKills=+store.get('kills',0)||0;
 
@@ -54,6 +54,30 @@ function renderMenu(){$('mStreak').textContent=bestStreak;$('mKills').textConten
 function renderMenuHint(){$('ctrlHint').textContent=coarse?'Left thumb: flight stick. Right side: throttle lever, FIRE, and LOCK to keep the bandit in view. Fly the diamond into your gunsight circle and fire short bursts. Hide in clouds or the sun to lose him.'
  :'S / W pitch, A / D roll, Q / E rudder, Shift / Ctrl throttle, Space fire, C locks the camera on the bandit, P pauses. Put the diamond inside the gunsight circle and fire short bursts. Hide in clouds or the sun to lose him.'}
 function addBanditDown(){totalKills++;store.set('kills',totalKills)}
+// ---------- custom match builder ----------
+const customCap=()=>coarse?CUSTOM_CAP_COARSE:CUSTOM_CAP;
+const plural=(n,one,many)=>`${n} ${n===1?one:(many||one+'s')}`;
+function saveCustom(cfg){setCustomCfg(cfg);store.set('custom',JSON.stringify(cfg))}
+function renderBuilder(){
+ const c=customCfg,type=c.type,cap=customCap(),total=1+c.friendlyFighters+c.friendlyBombers+c.enemyFighters+c.enemyBombers;
+ document.querySelectorAll('#bTypeSeg [data-bt]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.bt===type)));
+ const shown={enemyBombers:type==='intercept',friendlyBombers:type==='escort',enemyFighters:true,friendlyFighters:true};
+ for(const k of ['enemyBombers','friendlyBombers','enemyFighters','friendlyFighters']){
+  const row=$('bRow_'+k);if(!row)continue;row.hidden=!shown[k];
+  const [mn,mx]=customRange(type,k),v=c[k];
+  const val=row.querySelector('.bVal');if(val)val.textContent=String(v);
+  const minus=row.querySelector('.bMinus'),plus=row.querySelector('.bPlus');
+  if(minus)minus.disabled=v<=mn;
+  if(plus)plus.disabled=v>=mx||total>=cap;
+ }
+ let you=`you${c.friendlyFighters?` + ${plural(c.friendlyFighters,'wingman','wingmen')}`:''}`;
+ if(type==='escort')you+=` + ${plural(c.friendlyBombers,'bomber')}`;
+ const vs=type==='intercept'?plural(c.enemyBombers,'bomber')+(c.enemyFighters?` + ${plural(c.enemyFighters,'fighter')}`:'')
+  :type==='escort'?plural(c.enemyFighters,'fighter'):plural(c.enemyFighters,'bandit');
+ $('bTotal').textContent=`AIRCRAFT ${total} / ${cap} · ${you} vs ${vs}`;
+}
+function openBuilder(){renderBuilder();$('builder').hidden=false}
+function closeBuilder(){$('builder').hidden=true}
 function finishMission(){
  setState('end');const win=outcome==='win',draw=outcome==='draw',legacy=!!(mission&&mission.legacyDuel);
  if(legacy){
@@ -62,7 +86,8 @@ function finishMission(){
  $('rEyebrow').textContent=win?'Debrief · victory':draw?'Debrief · no kill':'Debrief · lost';
  const crashed=PL.crashed&&!Object.keys(PL.dm.log).length;
  const harbourLost=!legacy&&!win&&!draw&&outcomeWhy==='harbour';
- $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':harbourLost?'Harbour destroyed':crashed?'You crashed':'Shot down');
+ const bombersLost=!legacy&&!win&&!draw&&outcomeWhy==='bombers';
+ $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':harbourLost?'Harbour destroyed':bombersLost?'Bombers lost':crashed?'You crashed':'Shot down');
  const fmt=log=>Object.entries(log).filter(([k])=>k).map(([k,n])=>`${k.toLowerCase()} ×${n}`).join(', ')||'none';
  const used=g=>g.ammo-g.left,c20=PL.guns.filter(g=>g.pw>=10).reduce((a,g)=>a+used(g),0),c303=PL.guns.filter(g=>g.pw<10).reduce((a,g)=>a+used(g),0);
  if(legacy){
@@ -73,6 +98,8 @@ function finishMission(){
    const objLine=st?`Objectives: ${st.text} — ${st.done&&!harbourLost?'done':'failed'}. `:'';
    if(harbourLost){
      $('rSub').textContent=objLine+`The harbour was destroyed. `+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+   }else if(bombersLost){
+     $('rSub').textContent=objLine+`The bombers were shot down. `+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
    }else{
      const zoneMission=!!(mission&&mission.harbour);
      const why=win&&enemyP?(zoneMission?(enemyP.dm.why?`${enemyP.dm.why}. `:''):`${enemyP.dm.why}. `):(!win&&!crashed?`${PL.dm.why}. `:'');
@@ -96,6 +123,12 @@ function initUI(){
  $('gSeg').addEventListener('click',e=>{const g=e.target.dataset.g;if(g==null)return;setGTolSel(+g);store.set('gtol',String(gTolSel));PL.gTol=GTOLS[gTolSel].tol;renderMenu()});
  $('missionSeg').addEventListener('click',e=>{const m=e.target.dataset.m;if(m==null||!MISSIONS[m])return;setMissionSel(m);store.set('mission',m);renderMenu()});
  $('fight').addEventListener('click',()=>{if(missionSel==='duel'){setDuel(0);streak=0}startMission(missionSel)});
+ $('customBtn').addEventListener('click',()=>{if(state==='menu')openBuilder()});
+ $('bBack').addEventListener('click',closeBuilder);
+ $('bTypeSeg').addEventListener('click',e=>{const t=e.target.dataset.bt;if(!t||!CUSTOM_DEFAULTS[t]||customCfg.type===t)return;saveCustom(clampCustom(CUSTOM_DEFAULTS[t],customCap()));renderBuilder()});
+ $('builder').addEventListener('click',e=>{const btn=e.target.closest('button.bMinus,button.bPlus');if(!btn||btn.disabled)return;const row=btn.closest('[id^="bRow_"]');if(!row)return;const k=row.id.slice(5),[mn,mx]=customRange(customCfg.type,k);const nv=Math.max(mn,Math.min(mx,customCfg[k]+(btn.classList.contains('bPlus')?1:-1)));saveCustom(clampCustom({...customCfg,[k]:nv},customCap()));renderBuilder()});
+ $('bFly').addEventListener('click',()=>{saveCustom(clampCustom(customCfg,customCap()));closeBuilder();startMission('custom')});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state==='menu'&&!$('builder').hidden)closeBuilder()});
  $('next').addEventListener('click',()=>startMission((mission&&mission.id)||missionSel));
  $('toMenu').addEventListener('click',()=>{toMenu()});
  $('pauseBtn').addEventListener('click',pause);$('resume').addEventListener('click',resume);

@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import {CUSTOM_CAP,CUSTOM_CAP_COARSE,clampCustom} from './data/missions.js';
 
 // ---------- shared runtime state + tiny utils/consts ----------
 export const $=id=>document.getElementById(id);
@@ -7,6 +8,10 @@ export const clamp=(v,a,b)=>v<a?a:v>b?b:v,rnd=(a,b)=>a+Math.random()*(b-a);
 export const coarse=matchMedia('(pointer: coarse)').matches;
 export const store={get(k,d){try{const v=localStorage.getItem('bandit_'+k);return v==null?d:v}catch(e){return d}},
  set(k,v){try{localStorage.setItem('bandit_'+k,v)}catch(e){}}};
+const customCap=()=>coarse?CUSTOM_CAP_COARSE:CUSTOM_CAP;
+function loadCustomCfg(){let raw=null;try{const s=store.get('custom','');if(s)raw=JSON.parse(s)}catch(e){raw=null}return clampCustom(raw,customCap())}
+export let customCfg=loadCustomCfg();
+export function setCustomCfg(v){customCfg=v}
 export const GTOLS=[
  {n:'Arcade',tol:6.6,build:.11,rec:.55,recHi:.25},
  {n:'Standard',tol:6.0,build:.16,rec:.42,recHi:.18},

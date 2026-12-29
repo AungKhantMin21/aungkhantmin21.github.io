@@ -1,8 +1,8 @@
-import {$,rnd,coarse,GTOLS,rankSel,gTolSel,PL,EN,rank,callsign,enModel,AUTO,AC,duel,mission,newAI,setEN,setAI,setRank,setCallsign,setDuel,setState,setPaused,setMission} from './state.js';
+import {$,rnd,coarse,GTOLS,rankSel,gTolSel,PL,EN,rank,callsign,enModel,AUTO,AC,duel,mission,customCfg,newAI,setEN,setAI,setRank,setCallsign,setDuel,setState,setPaused,setMission} from './state.js';
 import {SPEC} from './data/planes.js';
 import {ERAS,DEFAULT_ERA} from './data/eras.js';
 import {MAPS,DEFAULT_MAP} from './data/maps.js';
-import {MISSIONS,DEFAULT_MISSION} from './data/missions.js';
+import {MISSIONS,DEFAULT_MISSION,CUSTOM_CAP,CUSTOM_CAP_COARSE,buildCustomMission} from './data/missions.js';
 import {RANKS,CALLSIGNS} from './ai.js';
 import {mkAir,resetAir,place,clearWorldBits,BUL,PARTS,setOilScreen,setHitLog,setMsgs,setEscapeT,setBingoSaid,setFightT,setMerged,setMinDist,setEndT,setOutcome,setHitFlash,setBanner,outcome,refreshDesignated,setDesignatedT,bombsLive,resetHarbour,harbourHP} from './sim.js';
 import {initAudio,startLoops,sfx} from './audio.js';
@@ -47,6 +47,9 @@ function evaluateMission(dt){
  if(!mission||mission.legacyDuel||outcome)return;
  const hb=mission.harbour;
  if(hb&&harbourHP<=0){setOutcome('lose','harbour');setEndT(5);setBanner({t:0,big:'HARBOUR DESTROYED',small:'The bombers got through'});return}
+ const pr=mission.protect;
+ if(pr){let alive=0;for(const e of AC)if(e.team===pr.team&&e.kind===pr.kind&&!e.p.dead&&!e.p.gone){alive++;break}
+  if(!alive){setOutcome('lose','bombers');setEndT(5);setBanner({t:0,big:'BOMBERS LOST',small:'The bombers were shot down'});return}}
  const st=missionObjective();
  if(st&&st.done){
    if(hb&&bombsLive()>0)return;
@@ -54,7 +57,7 @@ function evaluateMission(dt){
  }
 }
 function startMission(id){
- const def=MISSIONS[id]||MISSIONS[DEFAULT_MISSION],env=resolveEnv(def);
+ const def=id==='custom'?buildCustomMission(customCfg,coarse?CUSTOM_CAP_COARSE:CUSTOM_CAP):(MISSIONS[id]||MISSIONS[DEFAULT_MISSION]),env=resolveEnv(def);
  setMission(def);
  initAudio();startLoops();
  if(def.legacyDuel)setDuel(duel+1);

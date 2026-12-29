@@ -61,8 +61,15 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @keyframes tilt{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
 @media (prefers-reduced-motion:reduce){#rotate svg{animation:none;transform:rotate(-90deg)}}
-@media (max-height:820px){.panel{gap:6px;padding:12px 18px}h1{font-size:clamp(38px,6vw,54px)}.sub{font-size:15px}.seg button{padding:5px 8px}.btn{padding:8px}.stats b{font-size:22px}}
-@media (max-height:430px){.panel{gap:7px;padding:12px 16px}.panel .sub,#ctrlHint{display:none}h1{font-size:40px}h2{font-size:30px}.sub{font-size:14px}.btn{font-size:20px;padding:7px}.stats b{font-size:21px}}
+@media (max-height:820px){.panel{gap:6px;padding:12px 18px}h1{font-size:clamp(38px,6vw,54px)}.sub{font-size:15px}.seg button{padding:5px 8px}.btn{padding:8px}.stats b{font-size:22px}.bMinus,.bPlus{width:32px;height:32px;min-width:32px;font-size:18px}}
+@media (max-height:430px){.panel{gap:7px;padding:12px 16px}.panel .sub,#ctrlHint{display:none}h1{font-size:40px}h2{font-size:30px}.sub{font-size:14px}.btn{font-size:20px;padding:7px}.stats b{font-size:21px}.stepper .lbl{font-size:11px}.stepper{gap:6px}}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper .lbl{flex:1;min-width:0}
+.bMinus,.bPlus{width:34px;height:34px;min-width:34px;padding:0;border-radius:3px;border:1px solid rgba(166,245,160,.45);background:transparent;color:var(--ink);font-family:var(--mono);font-size:20px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.bMinus:hover:not(:disabled),.bPlus:hover:not(:disabled){border-color:var(--hud);color:var(--hud)}
+.bMinus:disabled,.bPlus:disabled{opacity:.28;cursor:default}
+.bVal{min-width:24px;text-align:center;font-family:var(--mono);font-size:17px;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+#bTotal{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--dim);line-height:1.4;overflow-wrap:anywhere}
 </style>
 
 <canvas id="gl"></canvas>
@@ -87,10 +94,25 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <div class="lbl">G tolerance</div>
     <div class="seg" id="gSeg"><button type="button" id="g0" data-g="0">Arcade</button><button type="button" id="g1" data-g="1">Standard</button><button type="button" id="g2" data-g="2">Sim</button></div>
     <div class="stats"><div>Win streak<b id="mStreak">0</b></div><div>Bandits downed<b id="mKills">0</b></div></div>
-    <button class="btn" id="fight" type="button">Fight</button>
+    <div class="row"><button class="btn" id="fight" type="button">Fight</button><button class="btn ghost" id="customBtn" type="button">Custom&hellip;</button></div>
     <p class="sub small" id="ctrlHint"></p>
     <a class="back" href="../index.html#games">&larr; Back to portfolio</a>
     <p class="credit"><a href="laythuye/CREDITS.md" target="_blank" rel="noopener">3D models: barking_dogo, GRIP420 — CC BY 4.0</a></p>
+  </div>
+</div>
+
+<div class="ov center" id="builder" hidden>
+  <div class="panel">
+    <div class="eyebrow">Custom mission · 1943</div>
+    <h2>Build a fight</h2>
+    <div class="lbl">Scenario</div>
+    <div class="seg" id="bTypeSeg"><button type="button" data-bt="intercept">Intercept</button><button type="button" data-bt="escort">Escort</button><button type="button" data-bt="skirmish">Skirmish</button></div>
+    <div class="stepper" id="bRow_enemyBombers"><div class="lbl">Enemy bombers</div><button class="bMinus" type="button" aria-label="Fewer enemy bombers">−</button><b class="bVal">3</b><button class="bPlus" type="button" aria-label="More enemy bombers">+</button></div>
+    <div class="stepper" id="bRow_friendlyBombers"><div class="lbl">Friendly bombers</div><button class="bMinus" type="button" aria-label="Fewer friendly bombers">−</button><b class="bVal">0</b><button class="bPlus" type="button" aria-label="More friendly bombers">+</button></div>
+    <div class="stepper" id="bRow_enemyFighters"><div class="lbl">Enemy fighters</div><button class="bMinus" type="button" aria-label="Fewer enemy fighters">−</button><b class="bVal">2</b><button class="bPlus" type="button" aria-label="More enemy fighters">+</button></div>
+    <div class="stepper" id="bRow_friendlyFighters"><div class="lbl">Wingmen (+ you)</div><button class="bMinus" type="button" aria-label="Fewer wingmen">−</button><b class="bVal">0</b><button class="bPlus" type="button" aria-label="More wingmen">+</button></div>
+    <div id="bTotal"></div>
+    <div class="row"><button class="btn" id="bFly" type="button">Fly</button><button class="btn ghost" id="bBack" type="button">Back</button></div>
   </div>
 </div>
 

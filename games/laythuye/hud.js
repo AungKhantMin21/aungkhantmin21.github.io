@@ -70,6 +70,16 @@ function drawHUD(){
      label(`${clock} o'clock · ${dist<1000?Math.round(dist)+' m':(dist/1000).toFixed(1)+' km'}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN)}};
  if(legacy)markTarget(EN);
  else for(const e of AC){if(e.team===p.team)continue;const t=e.p;if(t.dead||t.gone)continue;markTarget(t)}
+ // friendly bomber markers (Escort / custom)
+ for(const e of AC){
+   if(e.team!==p.team||e.kind!=='bomber')continue;
+   const t=e.p;if(!t||t.dead||t.gone)continue;
+   const e2=proj(t.pos),dist=(p.gone?cam.position:p.pos).distanceTo(t.pos);
+   if(e2.behind||e2.x<20||e2.x>W-20||e2.y<20||e2.y>H-20)continue;
+   const r=5;hx.strokeStyle=HUDC;hx.lineWidth=1.4;
+   hx.beginPath();hx.moveTo(e2.x,e2.y-r);hx.lineTo(e2.x+r,e2.y);hx.lineTo(e2.x,e2.y+r);hx.lineTo(e2.x-r,e2.y);hx.closePath();hx.stroke();
+   label(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`,e2.x,e2.y+r+15,11,HUDC);
+ }
  // harbour target marker (Intercept)
  if(state==='fight'&&mission&&mission.harbour){
    const hb=mission.harbour,hy=groundH(hb.x,hb.z)+180,e=proj(_v.set(hb.x,hy,hb.z));
@@ -121,6 +131,7 @@ function drawHUD(){
    if(o){const dead=AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)&&(!o.kind||e.kind===o.kind)&&(!o.role||e.role===o.role)).length;
      let line=`OBJECTIVE · ${(o.hudText||o.text).toUpperCase()} ${Math.min(dead,o.count)}/${o.count}`;
      if(mission.harbour){const hb=mission.harbour,pct=Math.round(harbourHP/hb.hp*100),d=Math.hypot(PL.pos.x-hb.x,PL.pos.z-hb.z)/1000;line+=` · HARBOUR ${pct}% · ${d.toFixed(1)} KM`}
+     if(mission.protect){const pr=mission.protect;let tot=0,live=0;for(const e of AC)if(e.team===pr.team&&e.kind===pr.kind){tot++;if(!e.p.dead&&!e.p.gone)live++}line+=` · BOMBERS ${live}/${tot}`}
      txt(line,W/2,ins.t+58,11,HUDC,'center')}}
  txt(`${Math.floor(fightT/60)}:${String(Math.floor(fightT%60)).padStart(2,'0')}`,W/2,ins.t+40,13,HUDC,'center');
  if(fightT<9&&!PL.dead){hx.globalAlpha=Math.min(1,9-fightT);txt(coarse?'Left thumb flies · right side: throttle, FIRE, LOCK':'S/W pitch · A/D roll · Shift/Ctrl throttle · Space fire · C lock view',W/2,H-ins.b-(coarse?64:70),12,'#eef3ea','center');
