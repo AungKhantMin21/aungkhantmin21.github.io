@@ -4,7 +4,7 @@ import {ERAS,DEFAULT_ERA} from './data/eras.js';
 import {MAPS,DEFAULT_MAP} from './data/maps.js';
 import {MISSIONS,DEFAULT_MISSION} from './data/missions.js';
 import {RANKS,CALLSIGNS} from './ai.js';
-import {mkAir,resetAir,place,clearWorldBits,BUL,PARTS,setOilScreen,setHitLog,setMsgs,setEscapeT,setBingoSaid,setFightT,setMerged,setMinDist,setEndT,setOutcome,setHitFlash,setBanner,outcome,refreshDesignated,setDesignatedT} from './sim.js';
+import {mkAir,resetAir,place,clearWorldBits,BUL,PARTS,setOilScreen,setHitLog,setMsgs,setEscapeT,setBingoSaid,setFightT,setMerged,setMinDist,setEndT,setOutcome,setHitFlash,setBanner,outcome,refreshDesignated,setDesignatedT,bombsLive,resetHarbour,harbourHP} from './sim.js';
 import {initAudio,startLoops,sfx} from './audio.js';
 import {show,camOff,addBanditDown} from './main.js';
 import {buildSpitfire,buildBf109,getAircraftData} from './models.js';
@@ -45,18 +45,20 @@ function missionObjective(def=mission){
 }
 function evaluateMission(dt){
  if(!mission||mission.legacyDuel||outcome)return;
- const st=missionObjective();if(st&&st.done){setOutcome('win');setEndT(5);setBanner({t:0,big:'MISSION COMPLETE',small:mission.winText||'All bandits destroyed'});return}
- const z=mission.lossZone;if(!z)return;
- for(const e of AC){const p=e.p;
-   if(e.team==='axis'&&e.kind==='bomber'&&!p.dead&&!p.gone&&Math.hypot(p.pos.x-z.x,p.pos.z-z.z)<z.r){
-     setOutcome('lose','lossZone');setEndT(5);setBanner({t:0,big:'BOMBERS OVER THE HARBOUR',small:'The raid got through'});return}}
+ const hb=mission.harbour;
+ if(hb&&harbourHP<=0){setOutcome('lose','harbour');setEndT(5);setBanner({t:0,big:'HARBOUR DESTROYED',small:'The bombers got through'});return}
+ const st=missionObjective();
+ if(st&&st.done){
+   if(hb&&bombsLive()>0)return;
+   setOutcome('win');setEndT(5);setBanner({t:0,big:'MISSION COMPLETE',small:mission.winText||'All bandits destroyed'});return
+ }
 }
 function startMission(id){
  const def=MISSIONS[id]||MISSIONS[DEFAULT_MISSION],env=resolveEnv(def);
  setMission(def);
  initAudio();startLoops();
  if(def.legacyDuel)setDuel(duel+1);
- hidePools();clearWorldBits();
+ hidePools();clearWorldBits();resetHarbour(def.harbour);
  // callsigns are chosen before resetAir so Duel keeps the original RNG order
  const used=new Set(),plan=[];
  for(const f of def.flights)for(let i=0;i<(f.count||1);i++)plan.push({f,rank:resolveRank(f,def),callsign:f.callsigns?pickCallsign(used):''});
@@ -81,7 +83,7 @@ function startMission(id){
    }
    model.g.scale.setScalar(spec.scale||1);
    const p=mkAir(model,spec);
-   const entry={id:AC.length,team:f.team,kind:f.kind||'fighter',isPlayer:false,p,ai:newAI(),rank:it.rank,callsign:it.callsign,plane:pid,target:null,route:f.route||null,wp:0};
+   const entry={id:AC.length,team:f.team,kind:f.kind||'fighter',isPlayer:false,p,ai:newAI(),rank:it.rank,callsign:it.callsign,plane:pid,target:null,route:f.route||null,wp:0,bombCfg:f.bombs||null,bombsLeft:f.bombs?f.bombs.count:0,bombT:0,dropped:false};
    p.ac=entry;p.team=f.team;
    resetAir(p,spec.fuel);
    const sp=f.spawn,sx=sp.x[0]===sp.x[1]?sp.x[0]:rnd(sp.x[0],sp.x[1]),sy=(sp.yBase||0)+(sp.y[0]===sp.y[1]?sp.y[0]:rnd(sp.y[0],sp.y[1])),sz=sp.z[0]===sp.z[1]?sp.z[0]:rnd(sp.z[0],sp.z[1]);

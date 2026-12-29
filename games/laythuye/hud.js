@@ -1,6 +1,6 @@
 import {T,PI,TAU,G,clamp,coarse,W,H,ins,hx,PL,EN,state,AI,rank,callsign,duel,AC,mission,_v,_v2,_v3} from './state.js';
 import {WING_HP,TAIL_HP,FUS_HP,ENG_HP} from './data/planes.js';
-import {hitFlash,hitMark,hitLog,msgs,oilScreen,banner,fightT,tofFor,gunFor} from './sim.js';
+import {hitFlash,hitMark,hitLog,msgs,oilScreen,banner,fightT,tofFor,gunFor,harbourHP} from './sim.js';
 import {cam,SUND,groundH,camWhite} from './world.js';
 import {sfx} from './audio.js';
 import {stick,firePtrs,lockCam,btnFire,btnLock,thrZone} from './input.js';
@@ -52,22 +52,42 @@ function drawHUD(){
      hitLog.forEach((l,i)=>txt(l.t+(l.n>1?` ×${l.n}`:''),ret.x+44,ret.y-14+i*15,12,`rgba(255,255,255,${Math.min(1,l.life*1.5)})`))}
  }
  // enemy marker(s)
+ const labelRects=[];
+ const label=(t,x,y,size,col)=>{const w=t.length*size*.56,r={x0:x-w/2,x1:x+w/2,y0:y-size*.75,y1:y+size*.15};for(const q of labelRects)if(r.x0<q.x1+2&&r.x1+2>q.x0&&r.y0<q.y1+2&&r.y1+2>q.y0)return false;labelRects.push(r);txt(t,x,y,size,col,'center');return true};
  const markTarget=t=>{if(!t||t.gone)return;const e=proj(t.pos),dist=(p.gone?cam.position:p.pos).distanceTo(t.pos),inView=!e.behind&&e.x>20&&e.x<W-20&&e.y>20&&e.y<H-20;
    const col=t.dead?'#999':t.inCloud?'rgba(255,90,79,.45)':WARN;
    if(inView){const s=clamp(1800/dist*6,10,34);hx.strokeStyle=col;hx.lineWidth=1.6;
      for(const [sx,sy] of[[-1,-1],[1,-1],[1,1],[-1,1]]){hx.beginPath();hx.moveTo(e.x+sx*s,e.y+sy*s*.5);hx.lineTo(e.x+sx*s,e.y+sy*s);hx.lineTo(e.x+sx*s*.5,e.y+sy*s);hx.stroke()}
-     txt((t.inCloud&&!t.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`),e.x,e.y+s+16,13,col,'center');
-     let ty=e.y+s+30;if(t.ac&&t.ac.kind==='bomber'){txt('BOMBER',e.x,ty,11,AMB,'center');ty+=15}
+     label((t.inCloud&&!t.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`),e.x,e.y+s+16,13,col);
+     let ty=e.y+s+30;if(t.ac&&t.ac.kind==='bomber'){if(label('BOMBER',e.x,ty,11,AMB))ty+=15}
      const cues=[];const ed=t.dm;if(ed.fire>0&&!t.bailed)cues.push('BURNING');if(t.bailed)cues.push('PILOT BAILED');else if(ed.pilot===2)cues.push('NO CONTROL');
      if(ed.engDead)cues.push('ENGINE DEAD');else if(ed.cool>0&&ed.coolVol>0)cues.push('GLYCOL');if(t.leak>.05&&!ed.fire)cues.push('FUEL LEAK');if(!ed.engDead&&ed.eng<ENG_HP*.5)cues.push('SMOKING');
-     if(cues.length)txt(cues.slice(0,2).join(' · '),e.x,ty,11,AMB,'center')}
+     if(cues.length)label(cues.slice(0,2).join(' · '),e.x,ty,11,AMB)}
    else if(!t.dead){let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
      const a=Math.atan2(dy,dx),R=Math.min(W,H)*.36,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.85;
      hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=WARN;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-10);hx.lineTo(-3,0);hx.lineTo(-8,10);hx.closePath();hx.fill();hx.restore();
      const clock=((Math.round(Math.atan2(_v.subVectors(t.pos,p.pos).dot(p.right),_v.subVectors(t.pos,p.pos).dot(p.fwd))/(PI/6))+12)%12)||12;
-     txt(`${clock} o'clock · ${dist<1000?Math.round(dist)+' m':(dist/1000).toFixed(1)+' km'}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN,'center')}};
+     label(`${clock} o'clock · ${dist<1000?Math.round(dist)+' m':(dist/1000).toFixed(1)+' km'}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN)}};
  if(legacy)markTarget(EN);
  else for(const e of AC){if(e.team===p.team)continue;const t=e.p;if(t.dead||t.gone)continue;markTarget(t)}
+ // harbour target marker (Intercept)
+ if(state==='fight'&&mission&&mission.harbour){
+   const hb=mission.harbour,hy=groundH(hb.x,hb.z)+20,e=proj(_v.set(hb.x,hy,hb.z));
+   const dist=Math.hypot(PL.pos.x-hb.x,PL.pos.z-hb.z),dTxt=dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`;
+   const inView=!e.behind&&e.x>24&&e.x<W-24&&e.y>24&&e.y<H-24;
+   if(inView){
+     const r=13;hx.strokeStyle=HUDC;hx.lineWidth=1.6;
+     hx.beginPath();hx.moveTo(e.x,e.y-r);hx.lineTo(e.x+r,e.y);hx.lineTo(e.x,e.y+r);hx.lineTo(e.x-r,e.y);hx.closePath();hx.stroke();
+     hx.beginPath();hx.arc(e.x,e.y,r+5,0,TAU);hx.stroke();
+     hx.beginPath();hx.arc(e.x,e.y,2,0,TAU);hx.fillStyle=HUDC;hx.fill();
+     const ly=e.y+r+20;label('HARBOUR',e.x,ly,12,HUDC);label(dTxt,e.x,ly+15,12,HUDC);
+   }else{
+     let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
+     const a=Math.atan2(dy,dx),R=Math.min(W,H)*.44,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.82;
+     hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=HUDC;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-9);hx.lineTo(-3,0);hx.lineTo(-8,9);hx.closePath();hx.fill();hx.restore();
+     const tx=ax-Math.cos(a)*34,ty=ay-Math.sin(a)*34+4;label('HARBOUR',tx,ty,11,HUDC);label(dTxt,tx,ty+14,11,HUDC);
+   }
+ }
  if(alive){
    const L=ins.l+18,top=ins.t+18;
    // left: speed + G, right column: altitude
@@ -100,7 +120,7 @@ function drawHUD(){
    txt(`${(mission&&(mission.hudTitle||mission.title)||'SKIRMISH').toUpperCase()} · ${label} ${n}`,W/2,ins.t+22,13,HUDC,'center');
    if(o){const dead=AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)&&(!o.kind||e.kind===o.kind)&&(!o.role||e.role===o.role)).length;
      let line=`OBJECTIVE · ${(o.hudText||o.text).toUpperCase()} ${Math.min(dead,o.count)}/${o.count}`;
-     if(mission.lossZone){const z=mission.lossZone,d=Math.hypot(PL.pos.x-z.x,PL.pos.z-z.z)/1000;line+=` · HARBOUR ${d.toFixed(1)} KM`}
+     if(mission.harbour){const hb=mission.harbour,pct=Math.round(harbourHP/hb.hp*100),d=Math.hypot(PL.pos.x-hb.x,PL.pos.z-hb.z)/1000;line+=` · HARBOUR ${pct}% · ${d.toFixed(1)} KM`}
      txt(line,W/2,ins.t+58,11,HUDC,'center')}}
  txt(`${Math.floor(fightT/60)}:${String(Math.floor(fightT%60)).padStart(2,'0')}`,W/2,ins.t+40,13,HUDC,'center');
  if(fightT<9&&!PL.dead){hx.globalAlpha=Math.min(1,9-fightT);txt(coarse?'Left thumb flies · right side: throttle, FIRE, LOCK':'S/W pitch · A/D roll · Shift/Ctrl throttle · Space fire · C lock view',W/2,H-ins.b-(coarse?64:70),12,'#eef3ea','center');

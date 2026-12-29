@@ -260,6 +260,56 @@ for(let i=0;i<10&&i<MAX_ISL;i++){let x,z;do{x=rnd(-.5,.5)*WORLD;z=rnd(-.5,.5)*WO
  const Rs=r*1.15*Math.max(.2,(h-10)/h);
  scene.add(m);ISL.push({m,bx:x,bz:z,r,h,Rw:Rs,str:clamp(.62+h/550,.65,1),sw:clamp(Rs*.16,70,180),fw:clamp(Rs*.006,3.5,8),phase:x*.0007+z*.0011})}
 
+// ---------- harbour island at (0, 2600): Intercept target, solid + shoreline foam like the other islands ----------
+// Built after the 10 random islands and consumes no RNG; all port structures live in the group so updWorld wraps them together.
+const HARBOUR_POS={x:0,z:2600};
+const H_R=310,H_H=36,H_SEED=7.3;
+const harbourGroup=new T.Group();
+{
+ const isl=new T.Mesh(islandGeo(H_R,H_H,H_SEED,quality.seg[0],quality.seg[1]),islandMat);isl.castShadow=true;isl.receiveShadow=true;harbourGroup.add(isl);
+ const box=new T.BoxGeometry(1,1,1),tankGeo=new T.CylinderGeometry(11,11,17,14);
+ const mat=(c,r=.9,m=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+ const M={conc:mat('#8d8a80',.95),red:mat('#8c4a3c'),grey:mat('#70777c'),olive:mat('#606a48'),roof:mat('#3e4340'),rust:mat('#a14f2d',.86,.12),hull:mat('#2f363c',.85,.1),deck:mat('#6b6157'),tank:mat('#93998f',.9,.05)};
+ const add=(geo,m,x,y,z,sx=1,sy=1,sz=1,rz=0,ry=0)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.z=rz;o.rotation.y=ry;o.castShadow=false;o.receiveShadow=false;harbourGroup.add(o);return o};
+ // analytic terrain height matching islandGeo (cone profile minus ridge relief) so bases sink 1.5 m below the lowest footprint corner
+ const tg=(x,z)=>{
+   const R=H_R*1.15,Rw=R*Math.max(.2,(H_H-10)/H_H),a=Math.atan2(z,x),d=Math.hypot(x,z);
+   const radMod=1+.07*Math.sin(3*a+H_SEED*1.3)+.04*Math.sin(5*a+H_SEED*2.1)+.025*Math.sin(9*a+H_SEED*3.7);
+   if(d>Rw){const shelf=clamp(R*.055,30,65),f=clamp((d-Rw)/shelf,0,1);return -25*f}
+   const u=Math.min(1,d/(R*radMod)),prof=H_H*(1-d/R)-10;let y=prof;
+   if(prof>0&&d>0){
+     const env=Math.pow(Math.sin(u*PI),.72),n1=Math.sin(a*3+H_SEED*2+u*11)+.6*Math.sin(a*7-H_SEED*1.3+u*23)+.35*Math.sin(a*13+H_SEED*4.1-u*17);
+     const ridge=.20*env*(.55+.45*Math.sin(2*a+H_SEED+u*5))+.13*env*(.5+.5*n1*.55)+.05*env*(.5+.5*Math.sin(9*a+H_SEED*3-u*9));
+     y=prof*(1-clamp(ridge,0,.46));
+   }
+   return y;
+ };
+ const sink=(x,z,rx,rz)=>{let y=Infinity;for(const [dx,dz] of [[0,0],[rx,rz],[-rx,rz],[rx,-rz],[-rx,-rz]])y=Math.min(y,tg(x+dx,z+dz));return y-1.5};
+ // warehouses (muted red / grey / olive, flat roofs) clustered on the seaward/central top so the port reads from -z
+ const bA=sink(-58,-25,22,9);add(box,M.red,-58,bA+7,-25,44,14,17);add(box,M.roof,-58,bA+14.3,-25,46,1.1,19);
+ const bB=sink(48,-48,20,8);add(box,M.grey,48,bB+6.5,-48,40,13,15);add(box,M.roof,48,bB+13.3,-48,42,1.1,17);
+ const bC=sink(-4,-92,22,8);add(box,M.olive,-4,bC+6.5,-92,44,13,16);add(box,M.roof,-4,bC+13.3,-92,46,1.1,18);
+ const bD=sink(36,44,15,8);add(box,M.grey,36,bD+4.5,44,30,9,16);
+ // quay/breakwater along the seaward (-z) side, running out into the water on the east
+ add(box,M.conc,86,0,-235,130,12,15);
+ // pier/jetty reaching into the channel
+ add(box,M.deck,-52,3.5,-255,12,3,130);add(box,M.conc,-52,-1,-255,8,10,126);
+ // two moored cargo hulls: one broadside outside the breakwater, one alongside the pier
+ add(box,M.hull,75,1.5,-268,14,9,74,0,PI/2);add(box,M.deck,102,9,-268,10,7,14,0,PI/2);
+ add(box,M.hull,-86,1.5,-296,14,9,76);add(box,M.deck,-86,9,-320,10,7,14);
+ // crane near the quay: concrete base, rusty mast + jib (~30 m above ground)
+ const cy=sink(84,-160,6,6);
+ add(box,M.conc,84,cy+2.5,-160,10,5,10);
+ add(box,M.rust,84,cy+15,-160,4.4,32,4.4);
+ add(box,M.rust,69,cy+28,-160,40,2.8,3.5,.14);
+ // two oil tanks on the east slope
+ const t1=sink(78,24,11,11),t2=sink(104,52,11,11);
+ add(tankGeo,M.tank,78,t1+8.5,24);add(tankGeo,M.tank,104,t2+8.5,52);
+}
+const H_RW=H_R*1.15*Math.max(.2,(H_H-10)/H_H);
+scene.add(harbourGroup);
+ISL.push({m:harbourGroup,bx:HARBOUR_POS.x,bz:HARBOUR_POS.z,r:H_R,h:H_H,Rw:H_RW,str:clamp(.62+H_H/550,.65,1),sw:clamp(H_RW*.16,70,180),fw:clamp(H_RW*.006,3.5,8),phase:1.7});
+
 const puff=canvasTex(128,128,(g,w,h)=>{const gr=g.createRadialGradient(64,64,4,64,64,62);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.55,'rgba(255,255,255,.75)');gr.addColorStop(1,'rgba(255,255,255,0)');
  g.fillStyle=gr;g.fillRect(0,0,w,h)});
 // wispy cauliflower puffs: many soft blobs, then a soft round mask so edges fray

@@ -61,8 +61,8 @@ function finishMission(){
  }else if(win)sfx.win();
  $('rEyebrow').textContent=win?'Debrief · victory':draw?'Debrief · no kill':'Debrief · lost';
  const crashed=PL.crashed&&!Object.keys(PL.dm.log).length;
- const zone=!legacy&&!win&&!draw&&outcomeWhy==='lossZone'&&mission&&mission.lossZone?mission.lossZone:null;
- $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':zone?(zone.title||'Bombers over the harbour'):crashed?'You crashed':'Shot down');
+ const harbourLost=!legacy&&!win&&!draw&&outcomeWhy==='harbour';
+ $('rTitle').textContent=legacy?(win?(EN.dm.engDead&&!EN.dead?'Engine killed':'Splash one!'):draw?drawKind==='dis'?'You disengaged':'Bandit escaped':(crashed?'You crashed':'Shot down')):(win?'Mission complete':harbourLost?'Harbour destroyed':crashed?'You crashed':'Shot down');
  const fmt=log=>Object.entries(log).filter(([k])=>k).map(([k,n])=>`${k.toLowerCase()} ×${n}`).join(', ')||'none';
  const used=g=>g.ammo-g.left,c20=PL.guns.filter(g=>g.pw>=10).reduce((a,g)=>a+used(g),0),c303=PL.guns.filter(g=>g.pw<10).reduce((a,g)=>a+used(g),0);
  if(legacy){
@@ -70,11 +70,11 @@ function finishMission(){
  }else{
    const st=missionObjective();
    const enemyP=EN||(AC.find(e=>e.team!==PL.team)||{}).p;
-   const objLine=st?`Objectives: ${st.text} — ${st.done?'done':'failed'}. `:'';
-   if(zone){
-     $('rSub').textContent=objLine+`${zone.text}. `+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
+   const objLine=st?`Objectives: ${st.text} — ${st.done&&!harbourLost?'done':'failed'}. `:'';
+   if(harbourLost){
+     $('rSub').textContent=objLine+`The harbour was destroyed. `+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
    }else{
-     const zoneMission=!!(mission&&mission.lossZone);
+     const zoneMission=!!(mission&&mission.harbour);
      const why=win&&enemyP?(zoneMission?(enemyP.dm.why?`${enemyP.dm.why}. `:''):`${enemyP.dm.why}. `):(!win&&!crashed?`${PL.dm.why}. `:'');
      $('rSub').textContent=objLine+why+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
    }

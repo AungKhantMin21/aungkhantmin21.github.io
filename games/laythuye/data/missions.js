@@ -46,13 +46,13 @@ export const MISSIONS = {
     flights: [
       { team: 'axis', kind: 'bomber', plane: 'bomber', count: 1, rank: 'Rookie',
         spawn: { x: [0, 0], y: [850, 850], z: [-3700, -3700], yaw: Math.PI },
-        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]] },
+        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]], bombs: { count: 3, interval: .35, jitter: 6 } },
       { team: 'axis', kind: 'bomber', plane: 'bomber', count: 1, rank: 'Rookie',
         spawn: { x: [-120, -120], y: [845, 845], z: [-3800, -3800], yaw: Math.PI },
-        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]] },
+        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]], bombs: { count: 3, interval: .35, jitter: 6 } },
       { team: 'axis', kind: 'bomber', plane: 'bomber', count: 1, rank: 'Rookie',
         spawn: { x: [120, 120], y: [855, 855], z: [-3800, -3800], yaw: Math.PI },
-        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]] },
+        callsigns: true, thr: 1, speed: 105, route: [[0, 850, 2900]], bombs: { count: 3, interval: .35, jitter: 6 } },
       { team: 'axis', kind: 'fighter', plane: 'bf109', count: 1, rank: 'menu',
         spawn: { x: [-260, -260], y: [1150, 1250], z: [-3300, -3300], yaw: Math.PI },
         callsigns: true, thr: .95, bailT: true },
@@ -61,7 +61,7 @@ export const MISSIONS = {
         callsigns: true, thr: .95, bailT: true }
     ],
     objectives: [{ type: 'destroy', team: 'axis', kind: 'bomber', count: 3, text: 'Destroy the bombers', hudText: 'Destroy bombers' }],
-    lossZone: { x: 0, z: 2600, r: 700, text: 'The bombers reached the harbour', title: 'Bombers over the harbour' },
+    harbour: { x: 0, z: 2600, r: 420, hp: 100, bombDamage: 25 },
     winText: 'All bombers destroyed', loseText: 'Shot down'
   }
 };

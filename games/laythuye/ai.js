@@ -1,6 +1,7 @@
 import {T,G,clamp,rnd,_q,_v,_v2,_v3,AY,AC,mission} from './state.js';
 import {SUND,groundH} from './world.js';
-import {tofFor,gunFor,runGuns} from './sim.js';
+import {tofFor,gunFor,runGuns,spawnBomb,msg} from './sim.js';
+import {sfx} from './audio.js';
 
 // ---------- the two aircraft ----------
 const RANKS=[
@@ -110,6 +111,26 @@ function bomberThink(me,entry,dt){
    return;
  }
  me.thr=1;
+ // bomb salvo: start when a bomb dropped now would land at/just past the harbour centre, then one every interval
+ const cfg=entry.bombCfg;
+ if(cfg&&entry.bombsLeft>0){
+  const hb=mission&&mission.harbour;
+  if(!entry.dropped&&hb){
+   const T=Math.sqrt(2*Math.max(0,me.pos.y-8)/G);
+   if(Math.hypot(me.pos.x-hb.x,me.pos.z-hb.z)<=me.speed*T+80){
+    entry.dropped=true;entry.bombT=0;msg('BOMBS RELEASED — STOP THEM');sfx.warn();
+   }
+  }
+  if(entry.dropped){
+   entry.bombT-=dt;
+   while(entry.bombT<=0&&entry.bombsLeft>0){
+    _v.copy(me.pos);_v.y-=2.5;
+    _v2.copy(me.vel);_v2.x+=rnd(-cfg.jitter,cfg.jitter);_v2.z+=rnd(-cfg.jitter,cfg.jitter);
+    spawnBomb(_v,_v2);
+    entry.bombsLeft--;entry.bombT+=cfg.interval;
+   }
+  }
+ }
  const route=entry.route;
  if(!route||!route.length)return;
  let idx=entry.wp||0,wp=route[idx];

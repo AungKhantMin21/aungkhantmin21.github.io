@@ -55,6 +55,48 @@ const BUL=[];for(let i=0;i<340;i++){const m=new T.Mesh(TGEO.small,TMAT['303']);m
 let bIdx=0;
 function bullet(pos,vel,own,g,vis){const b=BUL[bIdx=(bIdx+1)%BUL.length];b.pos.copy(pos);b.prev.copy(pos);b.vel.copy(vel);b.life=2.1;b.own=own;b.g=g;b.vis=vis;
  if(vis){b.m.geometry=g.pw>=10?TGEO.big:TGEO.small;b.m.material=TMAT[g.type];b.m.visible=true}else b.m.visible=false}
+// ---------- bombs (finned drop bombs, pooled once; nose +Z so lookAt aims the nose along velocity) ----------
+const BOMBS=[];
+{
+ const bodyGeo=new T.CylinderGeometry(.22,.22,1.5,8);bodyGeo.rotateX(PI/2);
+ const finA=new T.BoxGeometry(.62,.04,.5),finB=new T.BoxGeometry(.04,.62,.5);
+ const bodyMat=new T.MeshStandardMaterial({color:'#3d4232',roughness:.8,metalness:.25});
+ const finMat=new T.MeshStandardMaterial({color:'#2a2e2a',roughness:.7,metalness:.3});
+ for(let i=0;i<24;i++){
+  const g=new T.Group();
+  const b=new T.Mesh(bodyGeo,bodyMat);g.add(b);
+  const f1=new T.Mesh(finA,finMat);f1.position.z=-.62;g.add(f1);
+  const f2=new T.Mesh(finB,finMat);f2.position.z=-.62;g.add(f2);
+  g.visible=false;scene.add(g);
+  BOMBS.push({m:g,pos:new T.Vector3(),vel:new T.Vector3(),live:false,t:0});
+ }
+}
+let bombIdx=0;
+let harbourHP=0,harbourHits=[],harbourFxT=0,harbourFxI=0;
+function resetHarbour(h){harbourHP=h?h.hp:0;harbourHits.length=0;harbourFxT=0;harbourFxI=0}
+function bombsLive(){let n=0;for(const b of BOMBS)if(b.live)n++;return n}
+function spawnBomb(pos,vel){const b=BOMBS[bombIdx=(bombIdx+1)%BOMBS.length];b.pos.copy(pos);b.vel.copy(vel);b.live=true;b.t=0;b.m.visible=true;b.m.position.copy(pos);b.m.lookAt(_bt.copy(pos).add(vel))}
+const _bt=new T.Vector3(),_bi=new T.Vector3();
+function stepBombs(dt){
+ for(const b of BOMBS){
+  if(!b.live)continue;b.t+=dt;b.vel.y-=G*dt;b.pos.addScaledVector(b.vel,dt);
+  const gh=groundH(b.pos.x,b.pos.z);
+  if(b.pos.y<=gh+.4||b.pos.y<=.2){
+   const water=gh<1;
+   _bi.set(b.pos.x,water?0:gh,b.pos.z);
+   b.live=false;b.m.visible=false;
+   explosion(_bi,b.vel);sfx.boom();if(water)splash(_bi,true);
+   const hb=mission&&mission.harbour;
+   if(hb&&Math.hypot(_bi.x-hb.x,_bi.z-hb.z)<=hb.r){
+    harbourHP=Math.max(0,harbourHP-hb.bombDamage);
+    harbourHits.push({x:_bi.x,y:_bi.y,z:_bi.z});if(harbourHits.length>12)harbourHits.shift();
+    msg(`HARBOUR HIT · ${Math.round(harbourHP/hb.hp*100)}%`);
+   }
+   continue;
+  }
+  b.m.position.copy(b.pos);b.m.lookAt(_bt.copy(b.pos).add(b.vel));
+ }
+}
 // time of flight with air drag: distance s(t)=v/c*(1-e^-ct)
 function tofFor(g,dist){const k=dist*g.drag/g.v;return k<.95?-Math.log(1-k)/g.drag:dist/(g.v*.35)}
 // ---------- flight model ----------
@@ -250,7 +292,9 @@ function kill(p,why,boom=true){if(p.dead)return;p.dead=true;p.dm.why=(why==='Dit
  missionEvent('kill',p,why);
 }
 const DEBRIS=[],CHUTES=[];
-function clearWorldBits(){for(const d of DEBRIS)scene.remove(d.o);DEBRIS.length=0;for(const c of CHUTES)scene.remove(c.o);CHUTES.length=0}
+function clearWorldBits(){for(const d of DEBRIS)scene.remove(d.o);DEBRIS.length=0;for(const c of CHUTES)scene.remove(c.o);CHUTES.length=0;
+ for(const b of BOMBS){b.live=false;b.m.visible=false}
+ harbourHP=0;harbourHits.length=0;harbourFxT=0;harbourFxI=0}
 let bfDebrisGeo=null;
 const bfDebrisMat=new T.MeshStandardMaterial({color:'#5a636e',roughness:.62,metalness:.18,side:T.DoubleSide});
 function bfDebrisPiece(p,side){
@@ -380,11 +424,15 @@ function simulate(dt){
    }
    designatedT-=dt;if(designatedT<=0){designatedT=.2;refreshDesignated()}
  }
- stepBullets(dt);stepParts(dt);stepBits(dt);
+ stepBullets(dt);stepBombs(dt);stepParts(dt);stepBits(dt);
  for(const l of hitLog)l.life-=dt;hitLog=hitLog.filter(l=>l.life>0);for(const m of msgs)m.life-=dt;msgs=msgs.filter(m=>m.life>0);
  hitFlash=Math.max(0,hitFlash-dt*1.4);hitMark=Math.max(0,hitMark-dt);shake=Math.max(0,shake-dt*2);
  if(!PL.dead){warnT-=dt;const alt=PL.pos.y-groundH(PL.pos.x,PL.pos.z);
    if(warnT<=0){if(alt<220&&PL.vel.y<-25){sfx.warn();warnT=.5}else if(PL.stall){sfx.stall();warnT=.4}}}
+ if(!legacy&&mission&&mission.harbour&&!outcome&&harbourHits.length){
+  harbourFxT-=dt;
+  if(harbourFxT<=0){harbourFxT=.22;const h=harbourHits[harbourFxI++%harbourHits.length];_bt.set(h.x,h.y+1.5,h.z);fireAt(_bt);if(Math.random()<.7)smokeAt(_bt.setY(h.y+3),true,true)}
+ }
  if(!legacy&&state==='fight')evaluateMission(dt);
  if(outcome&&state==='fight'){endT-=dt;if(endT<=0)finishMission()}
 }
@@ -407,4 +455,4 @@ export function setHitFlash(v){hitFlash=v}
 export function setBanner(v){banner=v}
 export function setDesignatedT(v){designatedT=v}
 
-export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, outcomeWhy, banner, hitFlash, shake, warnT, refreshDesignated};
+export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, BOMBS, spawnBomb, stepBombs, bombsLive, resetHarbour, harbourHP, harbourHits, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, outcomeWhy, banner, hitFlash, shake, warnT, refreshDesignated};
