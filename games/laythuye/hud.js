@@ -72,15 +72,15 @@ function drawHUD(){
  else for(const e of AC){if(e.team===p.team)continue;const t=e.p;if(t.dead||t.gone)continue;markTarget(t)}
  // harbour target marker (Intercept)
  if(state==='fight'&&mission&&mission.harbour){
-   const hb=mission.harbour,hy=groundH(hb.x,hb.z)+20,e=proj(_v.set(hb.x,hy,hb.z));
+   const hb=mission.harbour,hy=groundH(hb.x,hb.z)+180,e=proj(_v.set(hb.x,hy,hb.z));
    const dist=Math.hypot(PL.pos.x-hb.x,PL.pos.z-hb.z),dTxt=dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`;
    const inView=!e.behind&&e.x>24&&e.x<W-24&&e.y>24&&e.y<H-24;
    if(inView){
-     const r=13;hx.strokeStyle=HUDC;hx.lineWidth=1.6;
+     const r=6;hx.strokeStyle=HUDC;hx.lineWidth=1.5;
      hx.beginPath();hx.moveTo(e.x,e.y-r);hx.lineTo(e.x+r,e.y);hx.lineTo(e.x,e.y+r);hx.lineTo(e.x-r,e.y);hx.closePath();hx.stroke();
-     hx.beginPath();hx.arc(e.x,e.y,r+5,0,TAU);hx.stroke();
-     hx.beginPath();hx.arc(e.x,e.y,2,0,TAU);hx.fillStyle=HUDC;hx.fill();
-     const ly=e.y+r+20;label('HARBOUR',e.x,ly,12,HUDC);label(dTxt,e.x,ly+15,12,HUDC);
+     hx.beginPath();hx.arc(e.x,e.y,r+4,0,TAU);hx.stroke();
+     hx.beginPath();hx.arc(e.x,e.y,1.4,0,TAU);hx.fillStyle=HUDC;hx.fill();
+     const ly=e.y+r+15;label('HARBOUR',e.x,ly,11,HUDC);label(dTxt,e.x,ly+13,11,HUDC);
    }else{
      let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
      const a=Math.atan2(dy,dx),R=Math.min(W,H)*.44,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.82;

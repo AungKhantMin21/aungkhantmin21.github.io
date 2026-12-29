@@ -1,6 +1,6 @@
 import * as TSL from 'three/tsl';
 import {SkyMesh} from 'three/addons/objects/SkyMesh.js';
-import {T,PI,TAU,clamp,rnd,PL,EN,AY,_z} from './state.js';
+import {T,PI,TAU,clamp,rnd,PL,EN,AY,_z,state,paused,mission} from './state.js';
 import {renderer,quality} from './renderer.js';
 const {Fn,uniform,texture,positionWorld,cameraPosition,time,vec2,vec3,vec4,float,normalize,dot,mix,pow,max,add,sub,mul,reflect,reflector,inverseSqrt,cameraViewMatrix,smoothstep,sqrt}=TSL;
 
@@ -263,14 +263,19 @@ for(let i=0;i<10&&i<MAX_ISL;i++){let x,z;do{x=rnd(-.5,.5)*WORLD;z=rnd(-.5,.5)*WO
 // ---------- harbour island at (0, 2600): Intercept target, solid + shoreline foam like the other islands ----------
 // Built after the 10 random islands and consumes no RNG; all port structures live in the group so updWorld wraps them together.
 const HARBOUR_POS={x:0,z:2600};
-const H_R=310,H_H=36,H_SEED=7.3;
+const H_R=350,H_H=40,H_SEED=7.3;
 const harbourGroup=new T.Group();
+const HARBOUR_EMIT=[];                                      // local smoke-source positions (island space)
 {
  const isl=new T.Mesh(islandGeo(H_R,H_H,H_SEED,quality.seg[0],quality.seg[1]),islandMat);isl.castShadow=true;isl.receiveShadow=true;harbourGroup.add(isl);
- const box=new T.BoxGeometry(1,1,1),tankGeo=new T.CylinderGeometry(11,11,17,14);
+ const box=new T.BoxGeometry(1,1,1),tankGeo=new T.CylinderGeometry(9,9,12,12);
+ // triangular prism for the pitched roof: axis along x, apex y=+1, base y=-.5, half-width z=.866
+ const prismGeo=new T.CylinderGeometry(1,1,1,3);prismGeo.rotateZ(PI/2);prismGeo.rotateX(-PI/2);
  const mat=(c,r=.9,m=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m});
- const M={conc:mat('#8d8a80',.95),red:mat('#8c4a3c'),grey:mat('#70777c'),olive:mat('#606a48'),roof:mat('#3e4340'),rust:mat('#a14f2d',.86,.12),hull:mat('#2f363c',.85,.1),deck:mat('#6b6157'),tank:mat('#93998f',.9,.05)};
- const add=(geo,m,x,y,z,sx=1,sy=1,sz=1,rz=0,ry=0)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.z=rz;o.rotation.y=ry;o.castShadow=false;o.receiveShadow=false;harbourGroup.add(o);return o};
+ const M={conc:mat('#d3d1c8',.95),wallRed:mat('#a8604a',.9),wallGrey:mat('#b6bbba',.9),wallOlive:mat('#9da084',.9),
+  pale:mat('#f0eadc',.88),roofPale:mat('#f1f1e9',.85),roofTin:mat('#d8dcd6',.86),rust:mat('#d25a24',.82,.12),
+  hull:mat('#2b3238',.86,.1),dark:mat('#444b4c',.9),tank:mat('#dfe2dd',.88,.05)};
+ const add=(geo,m,x,y,z,sx=1,sy=1,sz=1,rz=0,ry=0,parent=harbourGroup)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.z=rz;o.rotation.y=ry;o.castShadow=false;o.receiveShadow=false;parent.add(o);return o};
  // analytic terrain height matching islandGeo (cone profile minus ridge relief) so bases sink 1.5 m below the lowest footprint corner
  const tg=(x,z)=>{
    const R=H_R*1.15,Rw=R*Math.max(.2,(H_H-10)/H_H),a=Math.atan2(z,x),d=Math.hypot(x,z);
@@ -285,26 +290,52 @@ const harbourGroup=new T.Group();
    return y;
  };
  const sink=(x,z,rx,rz)=>{let y=Infinity;for(const [dx,dz] of [[0,0],[rx,rz],[-rx,rz],[rx,-rz],[-rx,-rz]])y=Math.min(y,tg(x+dx,z+dz));return y-1.5};
- // warehouses (muted red / grey / olive, flat roofs) clustered on the seaward/central top so the port reads from -z
- const bA=sink(-58,-25,22,9);add(box,M.red,-58,bA+7,-25,44,14,17);add(box,M.roof,-58,bA+14.3,-25,46,1.1,19);
- const bB=sink(48,-48,20,8);add(box,M.grey,48,bB+6.5,-48,40,13,15);add(box,M.roof,48,bB+13.3,-48,42,1.1,17);
- const bC=sink(-4,-92,22,8);add(box,M.olive,-4,bC+6.5,-92,44,13,16);add(box,M.roof,-4,bC+13.3,-92,46,1.1,18);
- const bD=sink(36,44,15,8);add(box,M.grey,36,bD+4.5,44,30,9,16);
- // quay/breakwater along the seaward (-z) side, running out into the water on the east
- add(box,M.conc,86,0,-235,130,12,15);
- // pier/jetty reaching into the channel
- add(box,M.deck,-52,3.5,-255,12,3,130);add(box,M.conc,-52,-1,-255,8,10,126);
- // two moored cargo hulls: one broadside outside the breakwater, one alongside the pier
- add(box,M.hull,75,1.5,-268,14,9,74,0,PI/2);add(box,M.deck,102,9,-268,10,7,14,0,PI/2);
- add(box,M.hull,-86,1.5,-296,14,9,76);add(box,M.deck,-86,9,-320,10,7,14);
- // crane near the quay: concrete base, rusty mast + jib (~30 m above ground)
- const cy=sink(84,-160,6,6);
- add(box,M.conc,84,cy+2.5,-160,10,5,10);
- add(box,M.rust,84,cy+15,-160,4.4,32,4.4);
- add(box,M.rust,69,cy+28,-160,40,2.8,3.5,.14);
- // two oil tanks on the east slope
- const t1=sink(78,24,11,11),t2=sink(104,52,11,11);
- add(tankGeo,M.tank,78,t1+8.5,24);add(tankGeo,M.tank,104,t2+8.5,52);
+ // three large warehouses (16-22 m tall, pale roofs) + two low dark sheds for density
+ const bA=sink(-62,-58,30,11);                                 // long pitched-roof shed
+ add(box,M.wallRed,-62,bA+8,-58,60,16,22);
+ add(prismGeo,M.roofPale,-62,bA+16+2,-58,62,4,12/.866);        // rise 6 m: apex +22, base overlaps wall top
+ const bB=sink(66,-66,29,11);                                  // big flat-roof grey warehouse
+ add(box,M.wallGrey,66,bB+10,-66,58,20,22);
+ add(box,M.roofPale,66,bB+20.8,-66,60,1.8,24);
+ const bC=sink(-8,-124,29,10);                                 // seaward central olive warehouse
+ add(box,M.wallOlive,-8,bC+10,-124,56,20,20);
+ add(box,M.roofTin,-8,bC+20.8,-124,58,1.8,22);
+ const s1=sink(-110,6,17,8);add(box,M.dark,-110,s1+5,6,34,10,16);
+ const s2=sink(58,26,14,7);add(box,M.dark,58,s2+4.5,26,28,9,14);
+ // brick chimney stack beside the grey warehouse (main smoke source)
+ const st=sink(86,-44,2.25,2.25);add(box,M.wallRed,86,st+12,-44,4.5,24,4.5);
+ // quay + L-shaped breakwater enclosing a visible basin (seaward -z side)
+ add(box,M.conc,0,3,-292,260,14,16);                           // quay: top +10, bottom -4
+ add(box,M.conc,-135,3,-335.5,14,12,103);                      // west arm running seaward
+ add(box,M.conc,-30,3,-380,210,12,14);                         // outer arm curling east, leaving an entrance
+ // two piers/jetties reaching from the quay into the basin
+ add(box,M.conc,-105,2.5,-310,10,11,52);
+ add(box,M.conc,88,2.5,-310,10,11,52);
+ // cargo ships: dark hull + pale superstructure near the stern + rust funnel
+ const ship=(cx,cz,yaw,L)=>{
+   const g=new T.Group();g.position.set(cx,0,cz);g.rotation.y=yaw;harbourGroup.add(g);
+   add(box,M.hull,0,2.5,0,L,15,17,0,0,g);                         // top +10, bottom -5
+   add(box,M.pale,-L/2+24,17,0,24,14,15,0,0,g);                  // superstructure top +24
+   add(box,M.rust,-L/2+15,29.5,0,7,11,7.5,0,0,g);                // funnel top +35
+ };
+ ship(-20,-311,0,104);                                         // alongside the quay in the basin
+ ship(150,-355,-.12,100);                                      // at anchor east of the breakwater
+ // tall rust crane near the quay: base + 50 m mast + 30 m jib (~55 m above ground)
+ const cb=sink(102,-215,6,6);
+ add(box,M.conc,102,cb+2.5,-215,12,5,12);
+ add(box,M.rust,102,cb+30,-215,6,50,6);
+ add(box,M.rust,114,cb+53,-215,36,4,6);
+ // off-white harbour tower with dark band + cap, seaward edge
+ const tb=sink(-105,-215,4,4);
+ add(box,M.pale,-105,tb+18,-215,9,36,9);
+ add(box,M.hull,-105,tb+29,-215,11,4,11);
+ add(box,M.dark,-105,tb+37.5,-215,12,3,12);
+ // oil tank farm cluster on the east slope (4 pale cylindrical tanks)
+ for(const [tx,tz] of [[110,20],[134,42],[100,56],[142,8]]){
+   const t=sink(tx,tz,9,9);add(tankGeo,M.tank,tx,t+6,tz);
+ }
+ // persistent smoke sources: chimney top + two warehouse roof vents (local island coordinates)
+ HARBOUR_EMIT.push({x:86,y:st+26,z:-44},{x:-46,y:bA+24.5,z:-58},{x:10,y:bC+23.2,z:-124});
 }
 const H_RW=H_R*1.15*Math.max(.2,(H_H-10)/H_H);
 scene.add(harbourGroup);
@@ -358,8 +389,36 @@ function wisp(p){const side=Math.random()<.5?-1:1;
  const at=_z.set(side*rnd(1,5.5),rnd(-.6,.8),rnd(0,5)).applyQuaternion(p.q).add(p.pos);
  part(at,new T.Vector3(rnd(-4,4),rnd(-2,3),rnd(-4,4)).addScaledVector(p.vel,.12),rnd(7,16),rnd(9,16),rnd(2.2,3.6),'#f3f6f9',false,.55)}
 const wrapC=(b,c)=>b+Math.round((c-b)/WORLD)*WORLD;
+// ---------- persistent harbour smoke (light grey-white plumes, drifting with the wind) ----------
+const H_SMOKE={wind:new T.Vector3(4.2,0,1.4),rise:14.5,life:10,size:13,grow:3,opa:.62,col:'#eef2f1',acc:0,active:false};
+const _hs=new T.Vector3(),_hv=new T.Vector3();
+// local deterministic RNG so cosmetic harbour smoke never perturbs the gameplay RNG stream
+let _smkSeed=0x51f15e;
+const smkRand=()=>{_smkSeed=(Math.imul(_smkSeed,1664525)+1013904223)|0;return ((_smkSeed>>>8)&0xffffff)/0x1000000};
+function smokePuff(age,ox,oz){
+ for(const e of HARBOUR_EMIT){
+  const s0=H_SMOKE.size*(.8+smkRand()*.4);
+  _hv.set(H_SMOKE.wind.x+(smkRand()-.5)*.8,H_SMOKE.rise+smkRand()*1.4,H_SMOKE.wind.z+(smkRand()-.5)*.8);
+  _hs.set(ox+e.x+(smkRand()-.5)*3,e.y,oz+e.z+(smkRand()-.5)*3);
+  if(age<=0){part(_hs,_hv,s0,H_SMOKE.grow,H_SMOKE.life,H_SMOKE.col,false,H_SMOKE.opa,0,.04);}
+  else{
+   const k=(1-Math.exp(-.04*age))/.04;
+   const p=part(_hs.set(_hs.x+_hv.x*k,_hs.y+_hv.y*k,_hs.z+_hv.z*k),_hv,s0+H_SMOKE.grow*age,H_SMOKE.grow,Math.max(.25,H_SMOKE.life-age),H_SMOKE.col,false,H_SMOKE.opa,0,.04);
+   p.max=H_SMOKE.life;p.m.opacity=H_SMOKE.opa*Math.min(1,(H_SMOKE.life-age)/H_SMOKE.life*1.6);
+  }
+ }
+}
+function stepHarbourSmoke(dt,ox,oz){
+ if(!H_SMOKE.active){H_SMOKE.active=true;H_SMOKE.acc=0;
+  for(let a=H_SMOKE.life/12;a<H_SMOKE.life;a+=H_SMOKE.life/11)smokePuff(a,ox,oz);
+ }
+ H_SMOKE.acc+=dt;
+ while(H_SMOKE.acc>=.56){H_SMOKE.acc-=.56;smokePuff(0,ox,oz)}
+}
+let _lastWorldT=0;
 function updWorld(){
- const cx=cam.position.x,cz=cam.position.z,t=performance.now()/1000;
+ const cx=cam.position.x,cz=cam.position.z,now=performance.now(),t=now/1000;
+ const wdt=_lastWorldT?clamp((now-_lastWorldT)/1000,0,.1):0;_lastWorldT=now;
  sky.position.copy(cam.position);
  for(const g of CLOUDS){const b=g.userData.b,nx=wrapC(b.x,cx),nz=wrapC(b.z,cz);if(nx!==g.position.x||nz!==g.position.z){g.position.set(nx,b.y,nz)}else g.position.y=b.y}
  for(const s of ISL){s.m.position.set(wrapC(s.bx,cx),0,wrapC(s.bz,cz));}
@@ -368,6 +427,13 @@ function updWorld(){
    U.set(wrapC(s.bx,cx),wrapC(s.bz,cz),s.Rw,s.str);
    V.set(s.sw,s.fw,s.phase,Math.sin(t*.7+s.phase)*s.fw*.45);
  }
+ // harbour smoke: only in the harbour mission, while flying, and when the harbour is within ~4 km
+ const inFight=(state==='fight'||state==='end')&&mission&&mission.harbour;
+ if(inFight) {
+  const hx=wrapC(HARBOUR_POS.x,cx),hz=wrapC(HARBOUR_POS.z,cz);
+  if(Math.hypot(cx-hx,cz-hz)<4200){if(part&&!paused)stepHarbourSmoke(wdt,hx,hz);}
+  else H_SMOKE.active=false;
+ }else H_SMOKE.active=false;
  const fp=(PL.gone&&EN)?EN.pos:PL.pos;
  sunL.position.copy(fp).addScaledVector(SUND,320);
  sunL.target.position.copy(fp);sunL.target.updateMatrixWorld();

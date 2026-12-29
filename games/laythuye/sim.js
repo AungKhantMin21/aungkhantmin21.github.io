@@ -24,7 +24,7 @@ for(let i=0;i<partBudget;i++){
  const s=new T.Sprite(mN);s.visible=false;scene.add(s);PARTS.push({s,mN,mA,m:mN,life:0});
 }
 let pIdx=0;
-function part(pos,vel,size,grow,life,color,add,opa=1,grav=0){const p=PARTS[pIdx=(pIdx+1)%PARTS.length];p.grav=grav;
+function part(pos,vel,size,grow,life,color,add,opa=1,grav=0,drag=1.2){const p=PARTS[pIdx=(pIdx+1)%PARTS.length];p.grav=grav;p.drag=drag;
  p.s.visible=true;p.s.position.copy(pos);p.vel=(p.vel||new T.Vector3()).copy(vel);p.size=size;p.grow=grow;p.life=p.max=life;p.opa=opa;
  p.m=add?p.mA:p.mN;p.s.material=p.m;
  p.m.color.set(color);if(add)p.m.color.multiplyScalar(2.3);p.m.opacity=opa;p.s.scale.set(size,size,1);return p}
@@ -37,7 +37,7 @@ let rIdx=0;
 function foamRing(pos,big){const r=RINGS[rIdx=(rIdx+1)%RINGS.length];r.m.visible=true;r.m.position.set(pos.x,.45,pos.z);r.t=0;r.max=big?2.2:1.0;r.s0=big?5:1.2;r.s1=big?36:9;r.o=big?.85:.45;r.m.scale.setScalar(r.s0);r.m.material.opacity=r.o;r.stopped=false}
 function stepParts(dt){
  for(const p of PARTS){if(p.life<=0)continue;p.life-=dt;if(p.life<=0){p.s.visible=false;continue}
-   p.s.position.addScaledVector(p.vel,dt);p.vel.multiplyScalar(Math.exp(-1.2*dt));if(p.grav)p.vel.y-=p.grav*dt;p.size+=p.grow*dt;p.s.scale.set(p.size,p.size,1);p.m.opacity=p.opa*Math.min(1,p.life/p.max*1.6)}
+   p.s.position.addScaledVector(p.vel,dt);p.vel.multiplyScalar(Math.exp(-(p.drag??1.2)*dt));if(p.grav)p.vel.y-=p.grav*dt;p.size+=p.grow*dt;p.s.scale.set(p.size,p.size,1);p.m.opacity=p.opa*Math.min(1,p.life/p.max*1.6)}
  for(const r of RINGS){if(r.stopped)continue;r.t+=dt;const k=Math.min(1,r.t/r.max);if(k>=1){r.m.visible=false;r.stopped=true;continue}
    const s=r.s0+(r.s1-r.s0)*(1-(1-k)*(1-k));r.m.scale.setScalar(s);r.m.material.opacity=r.o*(1-k)}
 }
