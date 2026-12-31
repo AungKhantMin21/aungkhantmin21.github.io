@@ -8,6 +8,7 @@ import {playerInput} from './input.js';
 import {finishMission} from './main.js';
 import {evaluateMission,missionEvent} from './missions.js';
 import {tickRadio} from './radio.js';
+import {GT,hitGround,stepGround,setGroundFx} from './ground.js';
 
 // ---------- shared duel state (live bindings; cross-module writes go through setters) ----------
 let kick=0,hitMark=0,jamMsg=0,oilScreen=0,drawKind='',hitLog=[],msgs=[],escapeT=0,bingoSaid=false,fightT=0,merged=false,minDist=1e9,endT=0,outcome=null,outcomeWhy='',banner=null,hitFlash=0,shake=0,warnT=0;
@@ -196,7 +197,7 @@ function aimAssistWeight(p,g,o){
  const s=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
  return s(AIM_ASSIST.rangeZero,AIM_ASSIST.rangeFull,dist)*s(AIM_ASSIST.coneZero,AIM_ASSIST.coneFull,off);
 }
-let sndGun=0,sndMg=0,sndE=0;
+let sndGun=0,sndMg=0,sndE=0,sndHit=0;
 function runGuns(p,trigger,dt,err){
  for(const g of p.guns){
    if(!trigger||g.jam||g.left<=0){g.cd=Math.max(0,g.cd-dt);continue}
@@ -378,11 +379,33 @@ function emitDamage(p,dt){
 }
 function stepBullets(dt){
  for(const b of BUL){if(b.life<=0)continue;b.life-=dt;b.prev.copy(b.pos);b.vel.multiplyScalar(Math.exp(-b.g.drag*dt));b.vel.y-=G*dt;b.pos.addScaledVector(b.vel,dt);
-   for(const e of AC){
+   if(GT.length&&b.own){
+     const h=hitGround(b);
+     if(h){
+       b.life=0;
+       const big=b.g.pw>=10;
+       part(b.pos,_v2.copy(b.vel).multiplyScalar(.15),big?2.4:1.2,4,.25,'#ffd27a',true,.9);
+       if(big)part(b.pos,_v2.set(0,3,0),1.6,5,.4,'#fff1c0',true,.9);
+       part(b.pos,_v2.set(rnd(-3,3),rnd(1,4),rnd(-3,3)),big?2:1.5,4,.55,'#8a7a5c',false,.65);
+       if(h.killed){let left=0;for(const g of GT)if(!g.dead)left++;msg(`TARGET DESTROYED · ${left} LEFT`)}
+       if(b.own===PL){hitMark=Math.max(hitMark,.15);const now=performance.now();if(now-sndHit>45){sndHit=now;sfx.hitE()}}
+     }
+   }
+   if(b.life>0)for(const e of AC){
      const tgt=e.p;if(tgt.team===b.own.team||tgt.gone)continue;
      const seg=_v.subVectors(b.pos,b.prev),l2=seg.lengthSq(),rel=_v2.subVectors(tgt.pos,b.prev);
      const t=l2>0?clamp(rel.dot(seg)/l2,0,1):0;const cp=_v3.copy(b.prev).addScaledVector(seg,t);
      if(cp.distanceTo(tgt.pos)<9&&testHit(tgt,b,dt)){b.life=0;break}
+   }
+   if(b.life>0&&!(mission&&mission.legacyDuel)){
+     const gh=groundH(b.pos.x,b.pos.z);
+     if(gh>.01&&b.pos.y<gh+.6){
+       b.life=0;
+       if(b.vis||b.g.pw>=10){
+         const n=b.g.pw>=10?4:2;
+         for(let i=0;i<n;i++)part(_z.set(b.pos.x+rnd(-1.2,1.2),gh+.15,b.pos.z+rnd(-1.2,1.2)),_v2.set(rnd(-4,4),rnd(2,8),rnd(-4,4)),rnd(1.6,3.2),4,rnd(.4,.8),Math.random()<.5?'#8a7a5c':'#77716a',false,.65,3);
+       }
+     }
    }
    if(b.life>0&&b.pos.y<0){b.life=0;if(b.vis||b.g.pw>=10)splash(b.pos,false)}
    if(b.life<=0){b.m.visible=false;continue}
@@ -432,6 +455,7 @@ function simulate(dt){
    }
    designatedT-=dt;if(designatedT<=0){designatedT=.2;refreshDesignated()}
  }
+ if(!legacy)stepGround(dt);
  stepBullets(dt);stepBombs(dt);stepParts(dt);stepBits(dt);
  for(const l of hitLog)l.life-=dt;hitLog=hitLog.filter(l=>l.life>0);for(const m of msgs)m.life-=dt;msgs=msgs.filter(m=>m.life>0);
  hitFlash=Math.max(0,hitFlash-dt*1.4);hitMark=Math.max(0,hitMark-dt);shake=Math.max(0,shake-dt*2);
@@ -447,6 +471,7 @@ function simulate(dt){
 
 // wire the particle emitter into world cloud wisps
 setPartEmitter(part);
+setGroundFx({explosion,smokeAt,fireAt,part});
 
 export function setKick(v){kick=v}
 export function setOilScreen(v){oilScreen=v}

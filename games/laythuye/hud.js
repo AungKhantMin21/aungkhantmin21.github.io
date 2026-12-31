@@ -5,6 +5,7 @@ import {cam,SUND,groundH,camWhite} from './world.js';
 import {sfx} from './audio.js';
 import {stick,firePtrs,lockCam,btnFire,btnLock,thrZone} from './input.js';
 import {drawRadio} from './radio.js';
+import {GT} from './ground.js';
 
 let toneT=0;
 export let DPRH=1;
@@ -13,7 +14,7 @@ export function setDPRH(v){DPRH=v}
 // ---------- HUD ----------
 const HUDC='#a6f5a0',WARN='#ff5a4f',AMB='#ffc35a';
 const mono=s=>`${s}px "Share Tech Mono",ui-monospace,Menlo,monospace`,disp=s=>`${s}px "Saira Stencil One",Impact,sans-serif`;
-const _p=new T.Vector3();
+const _p=new T.Vector3(),_gv=new T.Vector3();
 function proj(v){_p.copy(v).project(cam);const behind=_p.z>1;return{x:(_p.x*.5+.5)*W,y:(-_p.y*.5+.5)*H,behind}}
 function txt(t,x,y,size,col,align='left',f=mono){hx.font=f(size);hx.textAlign=align;hx.fillStyle=col;hx.fillText(t,x,y)}
 function drawHUD(){
@@ -134,6 +135,39 @@ function drawHUD(){
      const tx=ax-Math.cos(a)*34,ty=ay-Math.sin(a)*34+4;label('HARBOUR',tx,ty,11,HUDC);label(dTxt,tx,ty+14,11,HUDC);
    }
  }
+ // ground target markers (Strike)
+ if(!legacy&&GT.length){
+   let live=0,near=null,nearD=1e9,anyView=false;
+   for(const gt of GT){
+     if(gt.dead)continue;
+     live++;
+     const dist=(p.gone?cam.position:p.pos).distanceTo(gt.pos);
+     if(dist<nearD){nearD=dist;near=gt}
+   }
+   if(live){
+     for(const gt of GT){
+       if(gt.dead)continue;
+       const e=proj(_gv.set(gt.pos.x,gt.pos.y+1.6,gt.pos.z));
+       if(e.behind||e.x<=20||e.x>=W-20||e.y<=20||e.y>=H-20)continue;
+       anyView=true;
+       const dist=(p.gone?cam.position:p.pos).distanceTo(gt.pos);
+       const r=6;
+       hx.strokeStyle=WARN;hx.lineWidth=1.5;
+       hx.beginPath();hx.moveTo(e.x,e.y-r);hx.lineTo(e.x+r,e.y);hx.lineTo(e.x,e.y+r);hx.lineTo(e.x-r,e.y);hx.closePath();hx.stroke();
+       hx.beginPath();hx.arc(e.x,e.y,1.4,0,TAU);hx.fillStyle=WARN;hx.fill();
+       label(gt.kind.toUpperCase(),e.x,e.y+r+15,11,AMB);
+       label(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`,e.x,e.y+r+28,12,WARN);
+     }
+     if(!anyView&&near){
+       const e=proj(_gv.set(near.pos.x,near.pos.y+1.6,near.pos.z));
+       let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
+       const a=Math.atan2(dy,dx),R=Math.min(W,H)*.36,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.85;
+       hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=WARN;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-10);hx.lineTo(-3,0);hx.lineTo(-8,10);hx.closePath();hx.fill();hx.restore();
+       const dTxt=nearD<1000?`${Math.round(nearD)} m`:`${(nearD/1000).toFixed(1)} km`;
+       label(`TARGETS ${live} · ${dTxt}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN);
+     }
+   }
+ }
  if(alive){
    const L=ins.l+18,top=ins.t+18;
    // left: speed + G, right column: altitude
@@ -160,11 +194,12 @@ function drawHUD(){
  if(legacy)txt(`DUEL ${duel} · ${rank.n.toUpperCase()} "${callsign.toUpperCase()}"`,W/2,ins.t+22,13,HUDC,'center');
  else{
    const o=mission&&mission.objectives&&mission.objectives[0];
+   const strikeObj=!!(o&&o.type==='strike');
    const kindObj=o&&o.type==='destroy'&&o.kind?o.kind:null;
-   const label=kindObj?(kindObj==='bomber'?'BOMBERS':kindObj.toUpperCase()+'S'):'BANDITS';
-   const n=kindObj?AC.filter(e=>e.team===o.team&&e.kind===kindObj&&!e.p.dead&&!e.p.gone).length:AC.filter(e=>e.team!==PL.team&&!e.p.dead&&!e.p.gone).length;
+   const label=strikeObj?'TARGETS':kindObj?(kindObj==='bomber'?'BOMBERS':kindObj.toUpperCase()+'S'):'BANDITS';
+   const n=strikeObj?GT.filter(g=>!g.dead).length:kindObj?AC.filter(e=>e.team===o.team&&e.kind===kindObj&&!e.p.dead&&!e.p.gone).length:AC.filter(e=>e.team!==PL.team&&!e.p.dead&&!e.p.gone).length;
    txt(`${(mission&&(mission.hudTitle||mission.title)||'SKIRMISH').toUpperCase()} · ${label} ${n}`,W/2,ins.t+22,13,HUDC,'center');
-   if(o){const dead=AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)&&(!o.kind||e.kind===o.kind)&&(!o.role||e.role===o.role)).length;
+   if(o){const dead=strikeObj?GT.filter(g=>g.dead).length:AC.filter(e=>e.team===o.team&&(e.p.dead||e.p.gone)&&(!o.kind||e.kind===o.kind)&&(!o.role||e.role===o.role)).length;
      let line=`OBJECTIVE · ${(o.hudText||o.text).toUpperCase()} ${Math.min(dead,o.count)}/${o.count}`;
      if(mission.harbour){const hb=mission.harbour,pct=Math.round(harbourHP/hb.hp*100),d=Math.hypot(PL.pos.x-hb.x,PL.pos.z-hb.z)/1000;line+=` · HARBOUR ${pct}% · ${d.toFixed(1)} KM`}
      if(mission.protect){const pr=mission.protect;let tot=0,live=0;for(const e of AC)if(e.team===pr.team&&e.kind===pr.kind){tot++;if(!e.p.dead&&!e.p.gone)live++}line+=` · BOMBERS ${live}/${tot}`}
@@ -211,7 +246,8 @@ function drawStatus(p,L,top){
  if(dm.cool>0&&dm.coolVol>0&&!dm.engDead)st.push([`COOLANT LEAK ${Math.round(dm.coolVol*100)}%`,AMB]);if(dm.oil>0&&dm.oilVol>0&&!dm.engDead)st.push([`OIL LEAK ${Math.round(dm.oilVol*100)}%`,AMB]);
  if(p.leak>.02)st.push([`FUEL LEAK ${(p.leak*60).toFixed(0)} L/min`,AMB]);if(dm.elev<.6)st.push(['ELEVATOR DAMAGED',AMB]);if(Math.min(dm.ail[0],dm.ail[1])<.6)st.push(['AILERON DAMAGED',AMB]);
  st.slice(0,3).forEach(([t,c],i)=>txt(t,L,top+80+i*15,12,c));
- msgs.forEach((m,i)=>txt(m.t,W/2,ins.t+62+i*18,14,`rgba(255,195,90,${Math.min(1,m.life)})`,'center'));
+ const msgY=mission&&mission.strike?ins.t+82:ins.t+62;
+ msgs.forEach((m,i)=>txt(m.t,W/2,msgY+i*18,14,`rgba(255,195,90,${Math.min(1,m.life)})`,'center'));
  if(!coarse)txt(lockCam?'CAM: LOCK [C]':'CAM: CHASE [C]',L,top+80+Math.min(3,st.length)*15,11,'rgba(166,245,160,.7)');
 }
 function drawTouch(){

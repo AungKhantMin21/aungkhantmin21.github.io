@@ -12,6 +12,7 @@ import {SPEC} from './data/planes.js';
 import {loops,sfx} from './audio.js';
 import {startMission,missionObjective} from './missions.js';
 import {clearRadio} from './radio.js';
+import {resetGround} from './ground.js';
 import {MISSIONS,DEFAULT_MISSION,CUSTOM_DEFAULTS,CUSTOM_CAP,CUSTOM_CAP_COARSE,clampCustom,customRange} from './data/missions.js';
 
 let streak=0,bestStreak=+store.get('best',0)||0,totalKills=+store.get('kills',0)||0;
@@ -62,20 +63,21 @@ function saveCustom(cfg){setCustomCfg(cfg);store.set('custom',JSON.stringify(cfg
 function renderBuilder(){
  const c=customCfg,type=c.type,cap=customCap(),total=1+c.friendlyFighters+c.friendlyBombers+c.enemyFighters+c.enemyBombers;
  document.querySelectorAll('#bTypeSeg [data-bt]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.bt===type)));
- const shown={enemyBombers:type==='intercept',friendlyBombers:type==='escort',enemyFighters:true,friendlyFighters:true};
- for(const k of ['enemyBombers','friendlyBombers','enemyFighters','friendlyFighters']){
+ const shown={enemyBombers:type==='intercept',friendlyBombers:type==='escort',enemyFighters:true,friendlyFighters:true,targets:type==='strike'};
+ for(const k of ['enemyBombers','friendlyBombers','enemyFighters','friendlyFighters','targets']){
   const row=$('bRow_'+k);if(!row)continue;row.hidden=!shown[k];
   const [mn,mx]=customRange(type,k),v=c[k];
   const val=row.querySelector('.bVal');if(val)val.textContent=String(v);
   const minus=row.querySelector('.bMinus'),plus=row.querySelector('.bPlus');
   if(minus)minus.disabled=v<=mn;
-  if(plus)plus.disabled=v>=mx||total>=cap;
+  if(plus)plus.disabled=v>=mx||(k!=='targets'&&total>=cap);
  }
  let you=`you${c.friendlyFighters?` + ${plural(c.friendlyFighters,'wingman','wingmen')}`:''}`;
  if(type==='escort')you+=` + ${plural(c.friendlyBombers,'bomber')}`;
  const vs=type==='intercept'?plural(c.enemyBombers,'bomber')+(c.enemyFighters?` + ${plural(c.enemyFighters,'fighter')}`:'')
-  :type==='escort'?plural(c.enemyFighters,'fighter'):plural(c.enemyFighters,'bandit');
- $('bTotal').textContent=`AIRCRAFT ${total} / ${cap} · ${you} vs ${vs}`;
+  :type==='escort'||type==='strike'?plural(c.enemyFighters,'fighter'):plural(c.enemyFighters,'bandit');
+ const tpart=type==='strike'?` · ${plural(c.targets,'target')}`:'';
+ $('bTotal').textContent=`AIRCRAFT ${total} / ${cap} · ${you} vs ${vs}${tpart}`;
 }
 function openBuilder(){renderBuilder();$('builder').hidden=false}
 function closeBuilder(){$('builder').hidden=true}
@@ -102,7 +104,7 @@ function finishMission(){
    }else if(bombersLost){
      $('rSub').textContent=objLine+`The bombers were shot down. `+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
    }else{
-     const zoneMission=!!(mission&&mission.harbour);
+     const zoneMission=!!(mission&&(mission.harbour||mission.strike));
      const why=win&&enemyP?(zoneMission?(enemyP.dm.why?`${enemyP.dm.why}. `:''):`${enemyP.dm.why}. `):(!win&&!crashed?`${PL.dm.why}. `:'');
      $('rSub').textContent=objLine+why+`Your hits on him: ${fmt(enemyP?enemyP.dm.log:{})}. His hits on you: ${fmt(PL.dm.log)}. Rounds fired: ${c20} × 20mm, ${c303} × .303.`;
    }
@@ -115,7 +117,7 @@ function pause(){if(state!=='fight'||paused)return;setPaused(true);show('pause')
 function resume(){setPaused(false);last=0;show(null);clearInput()}
 function toMenu(){clearRadio();setState('menu');setDuel(0);show('menu');$('hudbtns').hidden=true;
  for(const e of AC)if(!e.isPlayer)e.p.model.g.visible=false;if(EN)EN.model.g.visible=false;enModel.forEach(m=>m.g.visible=false);
- clearWorldBits();resetAir(PL,300);
+ clearWorldBits();resetGround();resetAir(PL,300);
  for(const b of BUL){b.life=0;b.m.visible=false}place(PL,PL.pos.x,1500,PL.pos.z,0);PL.model.g.visible=true;
  AC.length=0;PL.ac=null;PL.team=null;setEN(null);setAI(null);setMission(null);renderMenu()}
 function initUI(){

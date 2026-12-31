@@ -1,4 +1,4 @@
-import {$,rnd,coarse,GTOLS,rankSel,gTolSel,PL,EN,rank,callsign,enModel,AUTO,AC,duel,mission,customCfg,newAI,setEN,setAI,setRank,setCallsign,setDuel,setState,setPaused,setMission} from './state.js';
+import {$,rnd,clamp,coarse,GTOLS,rankSel,gTolSel,PL,EN,rank,callsign,enModel,AUTO,AC,duel,mission,customCfg,newAI,setEN,setAI,setRank,setCallsign,setDuel,setState,setPaused,setMission} from './state.js';
 import {SPEC} from './data/planes.js';
 import {ERAS,DEFAULT_ERA} from './data/eras.js';
 import {MAPS,DEFAULT_MAP} from './data/maps.js';
@@ -9,6 +9,8 @@ import {initAudio,startLoops,sfx} from './audio.js';
 import {show,camOff,addBanditDown} from './main.js';
 import {buildSpitfire,buildBf109,getAircraftData} from './models.js';
 import {radio,clearRadio} from './radio.js';
+import {ISL,groundH} from './world.js';
+import {GT,resetGround,spawnTargets} from './ground.js';
 
 // ---------- mission framework ----------
 const allyModels=[],missionEvents=[];
@@ -42,6 +44,7 @@ function missionObjective(def=mission){
  const o=def&&def.objectives&&def.objectives[0];if(!o)return null;
  if(o.type==='destroy'){let dead=0;for(const e of AC){if(e.team!==o.team)continue;if(o.kind&&e.kind!==o.kind)continue;if(o.role&&e.role!==o.role)continue;if(e.p.dead||e.p.gone)dead++}
    return{obj:o,text:o.text,done:dead>=o.count,count:dead,total:o.count}}
+ if(o.type==='strike'){const dead=GT.filter(g=>g.dead).length;return{obj:o,text:o.text,done:dead>=o.count,count:dead,total:o.count}}
  return{obj:o,text:o.text||'',done:false,count:0,total:o.count||0};
 }
 function evaluateMission(dt){
@@ -57,13 +60,51 @@ function evaluateMission(dt){
    setOutcome('win');setEndT(5);setBanner({t:0,big:'MISSION COMPLETE',small:mission.winText||'All bandits destroyed'});return
  }
 }
+// ---------- Strike: pick a non-harbour island, solve a ~30 m slope point toward origin, lay out the outpost ----------
+const STRIKE_OFFSETS=[[0,0],[14,0],[28,0],[-12,6],[10,20],[42,0],[24,20],[56,0]];
+function prepareStrike(def){
+ let isl=null,bd=Infinity,fallback=null,fbD=Infinity;
+ for(const s of ISL){
+  if(s.bx===0&&s.bz===2600)continue;
+  const D=Math.hypot(s.bx,s.bz)||1,ux=-s.bx/D,uz=-s.bz/D;
+  let dc=0;
+  for(;dc<s.r*.8;dc+=2){if(groundH(s.bx+ux*dc,s.bz+uz*dc)<35)break}
+  const fits=dc<s.r*.8;
+  if(fits&&D<bd){isl=s;bd=D}
+  if(D<fbD){fallback=s;fbD=D}
+ }
+ if(!isl)isl=fallback;
+ if(!isl)return null;
+ const D=Math.hypot(isl.bx,isl.bz)||1,ux=-isl.bx/D,uz=-isl.bz/D,tx=-uz,tz=ux;
+ let d=0;
+ for(;d<isl.r*1.1;d+=2){if(groundH(isl.bx+ux*d,isl.bz+uz*d)<35)break}
+ d=clamp(d,isl.r*.2,isl.r*.8);
+ const ax=isl.bx+ux*d,az=isl.bz+uz*d;
+ const sx=ax+ux*4500,sz=az+uz*4500,yaw=Math.atan2(ux,uz);
+ const kinds=(def.strike.targets&&def.strike.targets.length?def.strike.targets:MISSIONS.strike.strike.targets).slice(0,8);
+ const list=[];
+ for(let i=0;i<kinds.length;i++){
+  const off=STRIKE_OFFSETS[i]||[i*14,0],a=off[0];let ro=off[1];
+  let x=ax+tx*a+ux*ro,z=az+tz*a+uz*ro;
+  for(let k=0;k<40&&groundH(x,z)<4;k++){ro-=2;x=ax+tx*a+ux*ro;z=az+tz*a+uz*ro}
+  const kind=kinds[i];
+  const tyaw=kind==='gun'?Math.atan2(-ux,-uz):Math.atan2(-tx,-tz);
+  list.push({kind,x,z,yaw:tyaw});
+ }
+ resetGround();spawnTargets(list);
+ def.strike.area={x:ax,z:az};
+ const dist=Math.hypot(sx-ax,sz-az);
+ return {ax,az,sx,sz,yaw,thr:.9,count:GT.length,
+  banner:{t:0,big:'STRIKE',small:`${GT.length} TARGETS · 12 O'CLOCK LOW · ${(dist/1000).toFixed(1)} KM`}};
+}
 function startMission(id){
  const def=id==='custom'?buildCustomMission(customCfg,coarse?CUSTOM_CAP_COARSE:CUSTOM_CAP):(MISSIONS[id]||MISSIONS[DEFAULT_MISSION]),env=resolveEnv(def);
  clearRadio();def._bombsAwayT=-999;
  setMission(def);
  initAudio();startLoops();
  if(def.legacyDuel)setDuel(duel+1);
- hidePools();clearWorldBits();resetHarbour(def.harbour);
+ hidePools();clearWorldBits();resetHarbour(def.harbour);resetGround();
+ const strike=!def.legacyDuel&&def.strike?prepareStrike(def):null;
  // callsigns are chosen before resetAir so Duel keeps the original RNG order
  const used=new Set(),plan=[];
  for(const f of def.flights)for(let i=0;i<(f.count||1);i++)plan.push({f,rank:resolveRank(f,def),callsign:f.callsigns?pickCallsign(used):''});
@@ -71,8 +112,9 @@ function startMission(id){
  const playerEntry={id:0,team:'allies',kind:'fighter',isPlayer:true,p:PL,ai:null,rank:null,callsign:'',plane:resolvePlane(env,def.player.plane),target:null};
  AC.push(playerEntry);PL.ac=playerEntry;PL.team='allies';
  resetAir(PL,SPEC[playerEntry.plane].fuel);
- const st=def.player.start;place(PL,st.x,st.y,st.z,st.yaw||0);
- PL.thr=def.player.thr??.9;PL.gTol=GTOLS[gTolSel].tol;PL.lastHitBy=null;
+ const st=def.player.start;
+ if(strike)place(PL,strike.sx,1500,strike.sz,strike.yaw);else place(PL,st.x,st.y,st.z,st.yaw||0);
+ PL.thr=strike?strike.thr:(def.player.thr??.9);PL.gTol=GTOLS[gTolSel].tol;PL.lastHitBy=null;
  let bfSlot=0,allySlot=0;
  for(const it of plan){
    const f=it.f,pid=resolvePlane(env,f.plane),spec=SPEC[pid];
@@ -125,11 +167,12 @@ function startMission(id){
  }else{
    if(enemyEntry){setRank(enemyEntry.rank);setCallsign(enemyEntry.callsign)}
    setDesignatedT(0);refreshDesignated();
-   setBanner(def.banner?{t:0,big:def.banner.big,small:def.banner.small}:{t:0,big:def.title.toUpperCase(),small:def.brief});
+   setBanner(strike?strike.banner:(def.banner?{t:0,big:def.banner.big,small:def.banner.small}:{t:0,big:def.title.toUpperCase(),small:def.brief}));
    const type=def.id==='custom'?String(def.title||'').toLowerCase():def.id;
    let rl;
    if(type==='intercept'){const n=AC.filter(e=>e.team!==playerEntry.team&&e.kind==='bomber').length;rl=`TALLY HO — ${n} BOMBERS TWELVE O'CLOCK LOW`}
    else if(type==='escort')rl='PROTECT THE BOMBERS — BOUNCE THEM OFF';
+   else if(type==='strike')rl='TARGETS TWELVE O\'CLOCK LOW — STRAFE THE OUTPOST';
    else rl="BANDITS TWELVE O'CLOCK — CLEARED TO ENGAGE";
    radio('CONTROL',rl,1.0);
  }
