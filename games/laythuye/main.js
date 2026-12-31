@@ -76,7 +76,7 @@ function renderBuilder(){
  if(type==='escort')you+=` + ${plural(c.friendlyBombers,'bomber')}`;
  const vs=type==='intercept'?plural(c.enemyBombers,'bomber')+(c.enemyFighters?` + ${plural(c.enemyFighters,'fighter')}`:'')
   :type==='escort'||type==='strike'?plural(c.enemyFighters,'fighter'):plural(c.enemyFighters,'bandit');
- const tpart=type==='strike'?` · ${plural(c.targets,'target')}`:'';
+ const tpart=type==='strike'?` · ${c.targets} TGT`:'';
  $('bTotal').textContent=`AIRCRAFT ${total} / ${cap} · ${you} vs ${vs}${tpart}`;
 }
 function openBuilder(){renderBuilder();$('builder').hidden=false}
