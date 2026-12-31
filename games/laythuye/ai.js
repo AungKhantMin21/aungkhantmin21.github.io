@@ -1,5 +1,6 @@
-import {T,G,clamp,rnd,_q,_v,_v2,_v3,AY,AC,mission} from './state.js';
+import {T,G,clamp,rnd,_q,_v,_v2,_v3,AY,AC,PL,EN,mission} from './state.js';
 import {SUND,groundH} from './world.js';
+import {ENG_HP} from './data/planes.js';
 import {tofFor,gunFor,runGuns,spawnBomb,msg} from './sim.js';
 import {sfx} from './audio.js';
 
@@ -19,14 +20,16 @@ function pickTarget(entry,dt){
  let cur=entry.target||null;
  if(cur&&(cur.p.dead||cur.p.gone)){cur=null;ai.nextPick=0}
  if(ai.nextPick>0)return cur;
- let best=null,bd=Infinity;
+ let best=null,bd=Infinity,bestNP=null,bdNP=Infinity;
  for(const e of AC){
    if(e===entry||e.team===entry.team)continue;
    const p=e.p;if(p.dead||p.gone)continue;
    const d=entry.p.pos.distanceToSquared(p.pos);
    if(d<bd||(d===bd&&(!best||e.id<best.id))){best=e;bd=d}
+   if(!e.isPlayer&&(d<bdNP||(d===bdNP&&(!bestNP||e.id<bestNP.id)))){bestNP=e;bdNP=d}
  }
  ai.nextPick=1.5+Math.random()*1.5;
+ if(bestNP&&Math.random()<.3)best=bestNP;
  if(best!==entry.target){ai.ghost=null;entry.target=best}
  return best;
 }
@@ -42,7 +45,7 @@ function aiThink(me,real,AI,rank,dt){
  const gh=AI.ghost;gh.since+=dt;gh.dead=real.dead;const tg=gh;
  AI.t-=dt;AI.fireT-=dt;
  const hurt=me.dm.pilot===1;
- if(me.dm.engDead||me.disabled){AI.fireT=0;const tgtPitch=me.fwd.y>-.08?.15:me.fwd.y<-.2?.35:0;me.in.pitch+=(tgtPitch-me.in.pitch)*Math.min(1,dt*3);me.in.roll+=(clamp(-me.right.y*2,-1,1)-me.in.roll)*Math.min(1,dt*3);me.in.yaw=0;me.thr=0;return}
+ if(me.dm.engDead||me.disabled){AI.fireT=0;const tgtPitch=me.fwd.y>-.08?.15:me.fwd.y<-.2?.35:0;me.in.pitch+=(tgtPitch-me.in.pitch)*Math.min(1,dt*3);me.in.roll+=(clamp(me.right.y*2,-1,1)-me.in.roll)*Math.min(1,dt*3);me.in.yaw=0;me.thr=0;return}
  if(AI.t<=0){AI.t=rank.react*rnd(.8,1.2)*(hurt?1.8:1);
    const sees=canSee(me,real);AI.seen=sees===true;AI.why=sees===true?'':sees;
    if(AI.seen||gh.lost===undefined){gh.pos.copy(real.pos);gh.vel.copy(real.vel);gh.fwd.copy(real.fwd);gh.speed=real.speed;gh.lost=0}
@@ -172,4 +175,205 @@ function bomberThink(me,entry,dt){
  me.in.yaw=0;
 }
 
-export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget, bomberThink};
+// ---------- Phase 3 squads: formation, wingman and enemy pair tactics (non-duel only) ----------
+const SQ_ENGAGE_R=1800,SQ_KEEP_R=2500,SQ_LEASH_ON=300,SQ_LEASH_OFF=430,SQ_FW_LEASH=240,SQ_SPLIT_T=1.5,SQ_SPLIT_CD=4.5,SQ_THREAT_T=2;
+const SQ_DEAD={pos:new T.Vector3(),vel:new T.Vector3(),fwd:new T.Vector3(0,0,-1),speed:0,dead:true};
+function squadOf(e){
+ let s=e.squad;
+ if(!s)s=e.squad={mode:'formation',aim:new T.Vector3(),tp:new T.Vector3(),splitT:0,splitCd:0,threatT:0,threatBy:null,lastShots:0,engaged:false,tgtEntry:null,brokenOff:false,side:1,sideSet:false,attacking:false};
+ return s;
+}
+function glideSquad(me,AI,dt){
+ AI.fireT=0;
+ const tgtPitch=me.fwd.y>-.08?.15:me.fwd.y<-.2?.35:0;
+ me.in.pitch+=(tgtPitch-me.in.pitch)*Math.min(1,dt*3);
+ me.in.roll+=(clamp(me.right.y*2,-1,1)-me.in.roll)*Math.min(1,dt*3);
+ me.in.yaw=0;me.thr=0;
+}
+function steerLevel(me,AI,aim,dt,cap=1){
+ const altNow=me.pos.y-groundH(me.pos.x,me.pos.z);
+ if((me.vel.y<-2&&altNow<450+Math.max(0,-me.vel.y)*6)||(altNow<220&&me.vel.y<5)){
+  AI.cmd.pitch=.55;AI.cmd.roll=clamp(me.right.y*2.5,-.8,.8);AI.cmd.yaw=0;return;
+ }
+ _v.subVectors(aim,me.pos);const len=_v.length();if(len<1){AI.cmd.pitch=AI.cmd.roll=AI.cmd.yaw=0;return}
+ _v.multiplyScalar(1/len);_q.copy(me.q).invert();_v.applyQuaternion(_q);
+ let yaw=clamp(_v.x*5,-1,1);
+ if(_v.z>.35&&Math.abs(_v.x)<.22)yaw=(_v.x<-.02?-1:1);
+ let pitch=clamp(_v.y*5,-1,1);
+ AI.cmd.pitch=clamp(pitch*cap,-.42,.42);
+ AI.cmd.yaw=clamp(yaw, -1,1);
+ AI.cmd.roll=clamp(me.right.y*2.5,-.8,.8);
+}
+function applyStick(me,AI,dt){const k=Math.min(1,dt*9);me.in.pitch+=(AI.cmd.pitch-me.in.pitch)*k;me.in.roll+=(AI.cmd.roll-me.in.roll)*k;me.in.yaw+=(AI.cmd.yaw-me.in.yaw)*k}
+function flyFormation(me,entry,anchor,side,abreast,back,up,dt){
+ const s=squadOf(entry),AI=entry.ai;
+ const fl=Math.hypot(anchor.fwd.x,anchor.fwd.z)||1,fx=anchor.fwd.x/fl,fz=anchor.fwd.z/fl,rx=-fz,rz=fx;
+ const tp=s.tp.set(anchor.pos.x+rx*side*abreast-fx*back,anchor.pos.y+up,anchor.pos.z+rz*side*abreast-fz*back);
+ const alt=me.pos.y-groundH(me.pos.x,me.pos.z);
+ let vx,vy,vz;
+ if(alt<240&&me.vel.y<0){
+  vx=me.fwd.x*180;vy=75;vz=me.fwd.z*180;
+ }else{
+  const ex=tp.x-me.pos.x,ey=tp.y-me.pos.y,ez=tp.z-me.pos.z;
+  const kp=0.12;
+  let cx=ex*kp,cy=ey*kp,cz=ez*kp;
+  const cm=Math.sqrt(cx*cx+cy*cy+cz*cz);
+  if(cm>60){const sc=60/cm;cx*=sc;cy*=sc;cz*=sc}
+  vx=anchor.vel.x+cx;vy=anchor.vel.y+cy;vz=anchor.vel.z+cz;
+  const lag=ex*anchor.fwd.x+ey*anchor.fwd.y+ez*anchor.fwd.z;
+  if(lag>60&&ey<=20)vy-=clamp((lag-60)*0.45,0,120);
+  const cap=Math.max(147,anchor.speed+2);
+  const vn0=Math.sqrt(vx*vx+vy*vy+vz*vz);
+  if(vn0>cap){const sc=cap/vn0;vx*=sc;vy*=sc;vz*=sc}
+  if(lag>60)me.thr=1;
+ }
+ const vn=Math.sqrt(vx*vx+vy*vy+vz*vz);
+ s.aim.set(me.pos.x+vx*5,me.pos.y+vy*5,me.pos.z+vz*5);
+ if(me.thr!==1)me.thr=clamp(anchor.thr+(vn-me.speed)*0.05,0,1);
+ AI.fireT=0;AI.maneuver=null;
+ steerLevel(me,AI,s.aim,dt,1);applyStick(me,AI,dt);
+}
+function nearestHostile(me,entry){
+ let best=null,bd=Infinity;
+ for(const e of AC){
+  if(e===entry||e.team===entry.team)continue;
+  const p=e.p;if(p.dead||p.gone)continue;
+  const d=me.pos.distanceToSquared(p.pos);
+  if(d<bd||(d===bd&&(!best||e.id<best.id))){best=e;bd=d}
+ }
+ return best;
+}
+function flyBreakOff(me,entry,dt){
+ const s=squadOf(entry),AI=entry.ai;
+ const near=nearestHostile(me,entry);
+ let ax=0,az=1;
+ if(near){ax=me.pos.x-near.p.pos.x;az=me.pos.z-near.p.pos.z;const l=Math.hypot(ax,az)||1;ax/=l;az/=l}
+ const alt=me.pos.y-groundH(me.pos.x,me.pos.z);
+ const ay=alt<700?Math.max(me.pos.y,Math.max(900,groundH(me.pos.x+ax*2200,me.pos.z+az*2200)+500)):Math.max(me.pos.y,900);
+ s.aim.set(me.pos.x+ax*2200,ay,me.pos.z+az*2200);
+ me.thr=alt<260?1:clamp(0.75+ (me.speed<Math.max(150,near?near.p.speed:150)?0.25:0),0,1);
+ AI.fireT=0;AI.maneuver=null;
+ steerLevel(me,AI,s.aim,dt);applyStick(me,AI,dt);
+}
+const WING_SIDES=[[1,85,70,5],[-1,85,80,5],[0,0,150,10]];
+function wingmanAttack(me,entry,tgt,dt,anchor){
+ const s=squadOf(entry),AI=entry.ai,rank=entry.rank,tg=tgt.p;
+ AI.fireT-=dt;
+ const dist=me.pos.distanceTo(tg.pos);
+ if(dist>1300)s.aim.copy(tg.pos).addScaledVector(tg.vel,1.2);
+ else{const tof=tofFor(gunFor(me),dist);s.aim.copy(tg.pos).addScaledVector(_v2.subVectors(tg.vel,me.vel),tof);s.aim.y+=.5*G*tof*tof}
+ if(anchor&&anchor.p){const ay=anchor.p.pos.y;s.aim.y=clamp(s.aim.y,ay-120,ay+120)}
+ me.thr=dist<280&&me.speed-tg.speed>20?.45:1;
+ AI.maneuver=null;
+ steerLevel(me,AI,s.aim,dt);
+ applyStick(me,AI,dt);
+ if(dist<rank.range){
+  const tof=tofFor(gunFor(me),dist),lp=_v2.copy(tg.pos).addScaledVector(_v3.subVectors(tg.vel,me.vel),tof);lp.y+=.5*G*tof*tof;
+  const ang=me.fwd.angleTo(lp.sub(me.pos));
+  if(ang<rank.cone||(dist<380&&ang<rank.cone*2.2))AI.fireT=rank.react*1.3+.12;
+ }
+ const hurt=me.dm.pilot===1;
+ runGuns(me,AI.fireT>0&&!me.out,dt,rank.err*(hurt?1.6:1));
+}
+function wingmanThink(me,entry,dt){
+ if(me.dead)return;
+ const s=squadOf(entry),AI=entry.ai;
+ if(me.dm.engDead||me.disabled){s.mode='glide';AI.fireT=0;glideSquad(me,AI,dt);return}
+ if(!s.brokenOff&&(me.dm.eng<ENG_HP*.35||me.fuel<me.spec.fuel*.25)){
+  s.brokenOff=true;s.mode='breakoff';s.engaged=false;s.tgtEntry=null;entry.target=null;AI.maneuver=null;
+ }
+ if(s.brokenOff){s.mode='breakoff';flyBreakOff(me,entry,dt);return}
+ if(!PL||PL.dead){
+  // no player to cover: fight on as a normal fighter
+  const te=pickTarget(entry,dt);
+  s.mode='fallback';s.engaged=false;s.tgtEntry=null;
+  aiThink(me,te?te.p:SQ_DEAD,AI,entry.rank,dt);return;
+ }
+ const enLive=EN&&!EN.dead&&!EN.gone&&EN.ac&&EN.ac.team!==entry.team?EN.ac:null;
+ const near=nearestHostile(me,entry);
+ let tgt=null;
+ if(enLive){const dP=PL.pos.distanceToSquared(EN.pos),dW=me.pos.distanceToSquared(EN.pos);if(dP<SQ_ENGAGE_R*SQ_ENGAGE_R||dW<SQ_ENGAGE_R*SQ_ENGAGE_R)tgt=enLive}
+ if(!tgt&&near&&me.pos.distanceToSquared(near.p.pos)<SQ_ENGAGE_R*SQ_ENGAGE_R)tgt=near;
+ if(!tgt&&s.engaged&&s.tgtEntry&&!s.tgtEntry.p.dead&&!s.tgtEntry.p.gone&&PL.pos.distanceToSquared(s.tgtEntry.p.pos)<SQ_KEEP_R*SQ_KEEP_R)tgt=s.tgtEntry;
+ if(!tgt&&enLive&&PL.pos.distanceToSquared(EN.pos)<SQ_KEEP_R*SQ_KEEP_R&&s.engaged&&s.tgtEntry===enLive)tgt=enLive;
+ if(tgt&&PL.pos.distanceToSquared(me.pos)>SQ_FW_LEASH*SQ_FW_LEASH)tgt=null;
+ if(tgt){
+  s.mode='engage';s.engaged=true;s.tgtEntry=tgt;
+  if(entry.target!==tgt){entry.target=tgt;AI.ghost=null;AI.t=0}
+  wingmanAttack(me,entry,tgt,dt,PL);return;
+ }
+ s.engaged=false;s.tgtEntry=null;s.mode='formation';entry.target=null;
+ const ws=WING_SIDES[(entry.wingSlot||0)%WING_SIDES.length];
+ flyFormation(me,entry,PL,ws[0],ws[1],ws[2],ws[3],dt);
+}
+function squadWingmanThink(me,entry,dt){
+ if(me.dead)return;
+ const s=squadOf(entry),AI=entry.ai;
+ if(s.splitCd>0)s.splitCd-=dt;
+ if(me.dm.engDead||me.disabled){s.mode='glide';s.splitT=0;AI.fireT=0;glideSquad(me,AI,dt);return}
+ const leader=entry.leader;
+ if(!leader||leader.p.dead||leader.p.gone){
+  s.mode='fallback';s.splitT=0;s.threatT=0;s.threatBy=null;s.attacking=false;
+  const te=pickTarget(entry,dt);
+  aiThink(me,te?te.p:SQ_DEAD,AI,entry.rank,dt);return;
+ }
+ const lp=leader.p;
+ if(!s.sideSet){const dx0=me.pos.x-lp.pos.x,dy0=me.pos.y-lp.pos.y,dz0=me.pos.z-lp.pos.z;s.side=(dx0*lp.right.x+dy0*lp.right.y+dz0*lp.right.z)>=0?1:-1;s.sideSet=true}
+ const prevShots=s.lastShots;s.lastShots=PL?PL.shots:0;
+ const playerFiring=!!(PL&&!PL.dead&&PL.shots>prevShots);
+ let threat=null,threatD2=Infinity,fromBehind=false;
+ for(const e of AC){
+  if(e===entry||e.team===entry.team)continue;
+  const ep=e.p;if(ep.dead||ep.gone||e.kind!=='fighter')continue;
+  const dx=ep.pos.x-lp.pos.x,dy=ep.pos.y-lp.pos.y,dz=ep.pos.z-lp.pos.z;
+  const d2=dx*dx+dy*dy+dz*dz;
+  if(d2>SQ_ENGAGE_R*SQ_ENGAGE_R)continue;
+  let isThreat;
+  if(e.isPlayer){
+   const behind=(-dx*lp.fwd.x-dy*lp.fwd.y-dz*lp.fwd.z)>0.1*Math.sqrt(d2);
+   isThreat=(EN===lp)||(playerFiring&&d2<900*900&&behind);
+  }else isThreat=e.target===leader;
+  if(!isThreat)continue;
+  if((-dx*lp.fwd.x-dy*lp.fwd.y-dz*lp.fwd.z)>0.1*Math.sqrt(d2))fromBehind=true;
+  if(d2<threatD2){threatD2=d2;threat=e}
+ }
+ if(threat){s.threatT=SQ_THREAT_T;s.threatBy=threat}
+ else if(s.threatT>0){s.threatT-=dt;if(s.threatT<=0)s.threatBy=null}
+ if(s.threatT>0&&fromBehind&&s.splitCd<=0&&s.splitT<=0){
+  s.splitT=SQ_SPLIT_T;s.splitCd=SQ_SPLIT_CD;
+ }
+ if(s.splitT>0){
+  s.splitT-=dt;s.mode='split';s.attacking=false;
+  me.thr=1;
+  const mfl=Math.hypot(me.fwd.x,me.fwd.z)||1,mfx=me.fwd.x/mfl,mfz=me.fwd.z/mfl,mrx=-mfz,mrz=mfx;
+  s.aim.set(me.pos.x+mrx*s.side*240+mfx*140,me.pos.y+55,me.pos.z+mrz*s.side*240+mfz*140);
+  AI.fireT=0;AI.maneuver=null;
+  steerLevel(me,AI,s.aim,dt,1.15);applyStick(me,AI,dt);return;
+ }
+ const tb=s.threatBy;
+ const distL2=me.pos.distanceToSquared(lp.pos);
+ if(s.threatT>0&&tb&&!tb.p.dead&&!tb.p.gone&&(s.attacking?distL2<SQ_LEASH_OFF*SQ_LEASH_OFF:distL2<SQ_LEASH_ON*SQ_LEASH_ON)){
+  s.attacking=true;s.mode='attack';
+  if(entry.target!==tb){entry.target=tb;AI.ghost=null;AI.t=0}
+  wingmanAttack(me,entry,tb,dt,leader);return;
+ }
+ s.attacking=false;s.mode='formation';entry.target=null;
+ flyFormation(me,entry,lp,s.side,220,120,6,dt);
+}
+
+function squadLeaderThink(me,entry,dt){
+ const w=entry.wingman;
+ if(w&&!w.p.dead&&!w.p.gone&&w.squad&&w.squad.splitT>0){
+  const s=squadOf(entry);
+  const fl=Math.hypot(me.fwd.x,me.fwd.z)||1,fx=me.fwd.x/fl,fz=me.fwd.z/fl,rx=-fz,rz=fx;
+  const side=w.squad.side;
+  s.aim.set(me.pos.x+rx*(-side)*260+fx*140,me.pos.y+60,me.pos.z+rz*(-side)*260+fz*140);
+  me.thr=1;entry.ai.fireT=0;entry.ai.maneuver=null;
+  steerLevel(me,entry.ai,s.aim,dt,1.15);applyStick(me,entry.ai,dt);
+  return;
+ }
+ const te=pickTarget(entry,dt),tgt=te?te.p:SQ_DEAD;
+ aiThink(me,tgt,entry.ai,entry.rank,dt);
+}
+
+export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget, bomberThink, wingmanThink, squadWingmanThink, squadLeaderThink};

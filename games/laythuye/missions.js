@@ -96,6 +96,20 @@ function startMission(id){
    if(f.bailT)p.bailT=rnd(2.5,7)*(1.4-it.rank.smart*.6);
    AC.push(entry);
  }
+ if(!def.legacyDuel){
+  const enemyFighters=new Map(),allyFighters=[];
+  for(const e of AC){
+   if(e.isPlayer||e.kind!=='fighter')continue;
+   if(e.team===playerEntry.team){e.wingSlot=allyFighters.length;allyFighters.push(e)}
+   else{let arr=enemyFighters.get(e.team);if(!arr){arr=[];enemyFighters.set(e.team,arr)}arr.push(e)}
+  }
+  for(const arr of enemyFighters.values()){
+   for(let i=0;i<arr.length;i++){
+    const e=arr[i];e.slot=i;e.leader=null;e.wingman=null;
+    if(i%2===1){const l=arr[i-1];e.leader=l;l.wingman=e}
+   }
+  }
+ }
  setOilScreen(0);setHitLog([]);setMsgs([]);setEscapeT(0);setBingoSaid(false);
  for(const b of BUL){b.life=0;b.m.visible=false}for(const p of PARTS){p.life=0;p.s.visible=false}
  AUTO.ghost=null;AUTO.seen=true;AUTO.why='';AUTO.t=0;AUTO.mode='attack';AUTO.maneuver=null;AUTO.manT=0;AUTO.fireT=0;AUTO.cmd={pitch:0,roll:0,yaw:0};

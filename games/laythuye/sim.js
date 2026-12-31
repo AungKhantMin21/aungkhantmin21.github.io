@@ -3,7 +3,7 @@ import {WING_HP,TAIL_HP,FUS_HP,ENG_HP} from './data/planes.js';
 import {quality} from './renderer.js';
 import {scene,cam,puff,canvasTex,cloudInteract,groundH,setPartEmitter} from './world.js';
 import {sfx} from './audio.js';
-import {aiThink,pickTarget,bomberThink} from './ai.js';
+import {aiThink,pickTarget,bomberThink,wingmanThink,squadWingmanThink,squadLeaderThink} from './ai.js';
 import {playerInput} from './input.js';
 import {finishMission} from './main.js';
 import {evaluateMission,missionEvent} from './missions.js';
@@ -178,6 +178,7 @@ function refreshDesignated(){
  }
  const np=best?best.p:null;
  if(EN!==np){setEN(np);setAI(best?best.ai:null)}
+ if(PL.ac)PL.ac.target=best;
 }
 function aimAssistWeight(p,g,o){
  if(!AIM_ASSIST.on||p!==PL||!EN||EN.dead||EN.gone)return 0;
@@ -393,13 +394,18 @@ function wreck(p,dt){if(p.gone)return;
  if(p.pos.y<groundH(p.pos.x,p.pos.z)+1){p.gone=true;p.model.g.visible=false;splash(p.pos,true);explosion(p.pos,_v.set(0,10,0));if(p.pos.distanceTo(PL.pos)<2500)sfx.splash()}}
 function simulate(dt){
  fightT+=dt;
+ const squads=mission&&!mission.legacyDuel;
  for(const e of AC){
    const p=e.p;
    if(e.isPlayer){if(!p.dead){playerInput(dt);fly(p,dt)}else wreck(p,dt)}
    else if(!p.dead){
      switch(e.kind){
        case 'bomber':bomberThink(p,e,dt);fly(p,dt);break;
-       case 'fighter':default:{const te=pickTarget(e,dt),tgt=te?te.p:NO_TARGET;aiThink(p,tgt,e.ai,e.rank,dt);fly(p,dt);break}
+       case 'fighter':default:{
+         if(squads&&e.team===PL.team){wingmanThink(p,e,dt);fly(p,dt);break}
+         if(squads&&e.leader){squadWingmanThink(p,e,dt);fly(p,dt);break}
+         if(squads&&e.wingman){squadLeaderThink(p,e,dt);fly(p,dt);break}
+         const te=pickTarget(e,dt),tgt=te?te.p:NO_TARGET;aiThink(p,tgt,e.ai,e.rank,dt);fly(p,dt);break}
      }
    }else wreck(p,dt);
  }
