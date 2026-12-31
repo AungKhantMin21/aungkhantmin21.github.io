@@ -85,7 +85,7 @@ function stepBombs(dt){
    const water=gh<1;
    _bi.set(b.pos.x,water?0:gh,b.pos.z);
    b.live=false;b.m.visible=false;
-   explosion(_bi,b.vel);sfx.boom();if(water)splash(_bi,true);
+   explosion(_bi,b.vel);sfx.boom(_bi);if(water)splash(_bi,true);
    const hb=mission&&mission.harbour;
    if(hb&&Math.hypot(_bi.x-hb.x,_bi.z-hb.z)<=hb.r){
     harbourHP=Math.max(0,harbourHP-hb.bombDamage);
@@ -218,7 +218,7 @@ function fireRound(p,g,err){
    if(g.pw>=10){if(now-sndGun>55){sndGun=now;sfx.cannon()}
      if(p.g>2.5&&Math.random()<.0025*(p.g-2.5)){g.jam=true;sfx.jam();msg(`${g.off[0]<0?'LEFT':'RIGHT'} CANNON JAMMED (G load)`)}}
    else if(now-sndMg>45){sndMg=now;sfx.mg()}}
- else if(now-sndE>50){sndE=now;sfx.egun(p.pos.distanceTo(PL.pos),g.pw>=10)}
+ else if(now-sndE>50){sndE=now;sfx.egun(p.pos.distanceTo(PL.pos),g.pw>=10,p)}
 }
 function gunFor(p){return p.guns.find(g=>g.pw>=10&&g.left>0&&!g.jam)||p.guns.find(g=>g.left>0&&!g.jam)||p.guns[0]}
 function place(p,x,y,z,yaw){p.pos.set(x,y,z);p.q.setFromAxisAngle(AY,yaw);basis(p);p.speed=135;p.sink=0;p.vel.copy(p.fwd).multiplyScalar(135);p.in.pitch=p.in.roll=p.in.yaw=0;p.dead=false;p.gone=false;p.spin=0;p.shots=0;p.hits=0;p.heat=0;p.jam=false;p.inCloud=false;p.crashed=false;p.fx=0;p.cd=0;p.flash=0}
@@ -282,7 +282,7 @@ function engineDies(p,why){const dm=p.dm;if(dm.engDead)return;dm.engDead=true;dm
    if(p!==PL)p.disabled=true;else msg(`${why.toUpperCase()} · GLIDE`);
  }}
 function kill(p,why,boom=true){if(p.dead)return;p.dead=true;p.dm.why=(why==='Ditched in the sea'&&p.dm.why)?p.dm.why+', then ditched in the sea':why;if(!outcome)endT=5;
- if(!p.spin)p.spin=rnd(1.5,3)*(Math.random()<.5?-1:1);if(boom){explosion(p.pos,p.vel);sfx.boom()}
+ if(!p.spin)p.spin=rnd(1.5,3)*(Math.random()<.5?-1:1);if(boom){explosion(p.pos,p.vel);sfx.boom(p.pos)}
  if(mission&&mission.legacyDuel){
    if(p===EN){if(outcome)return;outcome='win';banner={t:0,big:'SPLASH ONE!',small:p.dm.why}}
    else{if(outcome==='win')return;outcome='lose';banner={t:0,big:p.crashed?'CRASHED':'SHOT DOWN',small:p.dm.why}}
@@ -321,8 +321,8 @@ function detach(p,obj){
  const d=obj.clone();obj.getWorldPosition(d.position);obj.getWorldQuaternion(d.quaternion);obj.getWorldScale(d.scale);scene.add(d);obj.visible=false;
  DEBRIS.push({o:d,vel:p.vel.clone().add(new T.Vector3(rnd(-8,8),rnd(0,10),rnd(-8,8))),av:new T.Vector3(rnd(-4,4),rnd(-4,4),rnd(-4,4)),t:0})}
 function loseWing(p,i){const dm=p.dm;if(dm.wingOff[i])return;dm.wingOff[i]=true;detach(p,i?p.model.wingR:p.model.wingL);
- part(p.pos,p.vel,6,10,.4,'#ffcf80',true);p.spin=i?4.5:-4.5;kill(p,`${i?'Right':'Left'} wing shot off`,false);sfx.boom()}
-function loseTail(p){const dm=p.dm;if(dm.tailOff)return;dm.tailOff=true;detach(p,p.model.tailG);p.spin=rnd(-3,3);kill(p,'Tail shot off',false);sfx.boom()}
+ part(p.pos,p.vel,6,10,.4,'#ffcf80',true);p.spin=i?4.5:-4.5;kill(p,`${i?'Right':'Left'} wing shot off`,false);sfx.boom(p.pos)}
+function loseTail(p){const dm=p.dm;if(dm.tailOff)return;dm.tailOff=true;detach(p,p.model.tailG);p.spin=rnd(-3,3);kill(p,'Tail shot off',false);sfx.boom(p.pos)}
 const chuteGeo=new T.SphereGeometry(3.4,16,8,0,TAU,0,PI/2),chuteMat=new T.MeshStandardMaterial({color:'#ece6d2',roughness:.85,side:T.DoubleSide}),manMat=new T.MeshStandardMaterial({color:'#4a4334',roughness:.9});
 function bail(p,why){if(p.bailed)return;p.bailed=true;p.dm.pilot=3;missionEvent('bail',p,why);const c=new T.Group(),can=new T.Mesh(chuteGeo,chuteMat);can.position.y=6;can.scale.y=.55;can.visible=false;c.add(can);
  c.add(new T.Mesh(new T.BoxGeometry(.5,1.6,.4),manMat));c.position.copy(p.pos).addScaledVector(p.up,2.5);scene.add(c);CHUTES.push({o:c,can,vel:p.vel.clone().multiplyScalar(.35),t:0});
@@ -347,10 +347,10 @@ function systems(p,dt){
    if(p.fuel<=0&&p===PL&&!p.dead)msg('OUT OF FUEL · ENGINE STOPPED')}
  if(dm.fire>0&&!p.dead){dm.fire+=dt;dm.fus-=2.2*dt;if(Math.random()<dt*6)sfx.crackle&&p.pos.distanceTo(cam.position)<400&&sfx.crackle();
    if(p.speed>168&&Math.random()<dt*.25){dm.fire=0;if(p===PL)msg('Fire blown out!')}
-   else if(dm.fire>13){explosion(p.pos,p.vel);kill(p,'Fuel tank exploded',false);sfx.boom()}
+   else if(dm.fire>13){explosion(p.pos,p.vel);kill(p,'Fuel tank exploded',false);sfx.boom(p.pos)}
    else if(p!==PL&&dm.fire>p.bailT)bail(p,'Bailed out of a burning plane')}
  if(!p.dead){
-   if(dm.fus<=0){explosion(p.pos,p.vel);kill(p,'Airframe broke up',false);sfx.boom()}
+   if(dm.fus<=0){explosion(p.pos,p.vel);kill(p,'Airframe broke up',false);sfx.boom(p.pos)}
    for(const i of[0,1])if(!p.dead&&(dm.wing[i]<=0||p.g>10.5*Math.sqrt(Math.max(.05,dm.wing[i]/WING_HP))))loseWing(p,i);
    if(!p.dead&&dm.tail<=0)loseTail(p);
    if(p!==PL&&!p.dead&&!p.bailed&&(dm.wing[0]<WING_HP*.2||dm.wing[1]<WING_HP*.2)&&Math.random()<dt*.3)bail(p,'Bailed out of a crippled plane')}
@@ -411,7 +411,7 @@ function simulate(dt){
  const legacy=mission&&mission.legacyDuel;
  if(legacy){
    if(!PL.dead&&!EN.dead){const d=PL.pos.distanceTo(EN.pos);if(d<minDist)minDist=d;else if(!merged&&minDist<700&&d>minDist+60){merged=true;banner={t:0,big:"FIGHT'S ON",small:'Merged · get on his six'};sfx.call()}
-     if(d<8){explosion(PL.pos,PL.vel);sfx.boom();kill(PL,'Mid-air collision',false);kill(EN,'Mid-air collision',false)}
+     if(d<8){explosion(PL.pos,PL.vel);sfx.boom(PL.pos);kill(PL,'Mid-air collision',false);kill(EN,'Mid-air collision',false)}
      if(!outcome&&AI.mode==='rtb'&&d>4500){outcome='draw';drawKind='esc';endT=4;banner={t:0,big:'BANDIT ESCAPED',small:'Low on fuel, he ran for home'}}
      if(!outcome&&d>7000){escapeT+=dt;if(escapeT>8){outcome='draw';drawKind='dis';endT=3;banner={t:0,big:'DISENGAGED',small:'You broke off the fight'}}}else escapeT=0;
      if(!bingoSaid&&PL.fuel<70){bingoSaid=true;msg('BINGO FUEL · TIME TO GO HOME');sfx.warn()}}
@@ -420,7 +420,7 @@ function simulate(dt){
    for(let i=0;i<AC.length;i++)for(let j=i+1;j<AC.length;j++){
      const a=AC[i].p,b=AC[j].p;
      if(a.team===b.team||a.dead||b.dead)continue;
-     if(a.pos.distanceTo(b.pos)<8){explosion(a.pos,a.vel);sfx.boom();kill(a,'Mid-air collision',false);kill(b,'Mid-air collision',false)}
+     if(a.pos.distanceTo(b.pos)<8){explosion(a.pos,a.vel);sfx.boom(a.pos);kill(a,'Mid-air collision',false);kill(b,'Mid-air collision',false)}
    }
    designatedT-=dt;if(designatedT<=0){designatedT=.2;refreshDesignated()}
  }
