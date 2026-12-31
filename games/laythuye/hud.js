@@ -54,22 +54,49 @@ function drawHUD(){
  // enemy marker(s)
  const labelRects=[];
  const label=(t,x,y,size,col)=>{const w=t.length*size*.56,r={x0:x-w/2,x1:x+w/2,y0:y-size*.75,y1:y+size*.15};for(const q of labelRects)if(r.x0<q.x1+2&&r.x1+2>q.x0&&r.y0<q.y1+2&&r.y1+2>q.y0)return false;labelRects.push(r);txt(t,x,y,size,col,'center');return true};
+ const targetCol=t=>t.dead?'#999':t.inCloud?'rgba(255,90,79,.45)':WARN;
+ const targetCues=t=>{const cues=[],ed=t.dm;if(ed.fire>0&&!t.bailed)cues.push('BURNING');if(t.bailed)cues.push('PILOT BAILED');else if(ed.pilot===2)cues.push('NO CONTROL');
+   if(ed.engDead)cues.push('ENGINE DEAD');else if(ed.cool>0&&ed.coolVol>0)cues.push('GLYCOL');if(t.leak>.05&&!ed.fire)cues.push('FUEL LEAK');if(!ed.engDead&&ed.eng<ENG_HP*.5)cues.push('SMOKING');return cues};
+ const rangeTxt=(t,dist)=>(t.inCloud&&!t.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`);
+ const drawTargetMarker=(t,e,dist)=>{const col=targetCol(t),s=clamp(1800/dist*6,10,34);hx.strokeStyle=col;hx.lineWidth=1.6;
+   for(const [sx,sy] of[[-1,-1],[1,-1],[1,1],[-1,1]]){hx.beginPath();hx.moveTo(e.x+sx*s,e.y+sy*s*.5);hx.lineTo(e.x+sx*s,e.y+sy*s);hx.lineTo(e.x+sx*s*.5,e.y+sy*s);hx.stroke()}
+   label(rangeTxt(t,dist),e.x,e.y+s+16,13,col);
+   let ty=e.y+s+30;if(t.ac&&t.ac.kind==='bomber'){if(label('BOMBER',e.x,ty,11,AMB))ty+=15}
+   const cues=targetCues(t);if(cues.length)label(cues.slice(0,2).join(' · '),e.x,ty,11,AMB)};
  const markTarget=t=>{if(!t||t.gone)return;const e=proj(t.pos),dist=(p.gone?cam.position:p.pos).distanceTo(t.pos),inView=!e.behind&&e.x>20&&e.x<W-20&&e.y>20&&e.y<H-20;
-   const col=t.dead?'#999':t.inCloud?'rgba(255,90,79,.45)':WARN;
-   if(inView){const s=clamp(1800/dist*6,10,34);hx.strokeStyle=col;hx.lineWidth=1.6;
-     for(const [sx,sy] of[[-1,-1],[1,-1],[1,1],[-1,1]]){hx.beginPath();hx.moveTo(e.x+sx*s,e.y+sy*s*.5);hx.lineTo(e.x+sx*s,e.y+sy*s);hx.lineTo(e.x+sx*s*.5,e.y+sy*s);hx.stroke()}
-     label((t.inCloud&&!t.dead?'IN CLOUD · ':'')+(dist<1000?`${Math.round(dist)} m`:`${(dist/1000).toFixed(1)} km`),e.x,e.y+s+16,13,col);
-     let ty=e.y+s+30;if(t.ac&&t.ac.kind==='bomber'){if(label('BOMBER',e.x,ty,11,AMB))ty+=15}
-     const cues=[];const ed=t.dm;if(ed.fire>0&&!t.bailed)cues.push('BURNING');if(t.bailed)cues.push('PILOT BAILED');else if(ed.pilot===2)cues.push('NO CONTROL');
-     if(ed.engDead)cues.push('ENGINE DEAD');else if(ed.cool>0&&ed.coolVol>0)cues.push('GLYCOL');if(t.leak>.05&&!ed.fire)cues.push('FUEL LEAK');if(!ed.engDead&&ed.eng<ENG_HP*.5)cues.push('SMOKING');
-     if(cues.length)label(cues.slice(0,2).join(' · '),e.x,ty,11,AMB)}
+   if(inView)drawTargetMarker(t,e,dist);
    else if(!t.dead){let dx=e.x-W/2,dy=e.y-H/2;if(e.behind){dx=-dx;dy=-dy;if(Math.abs(dx)+Math.abs(dy)<1)dy=1}
      const a=Math.atan2(dy,dx),R=Math.min(W,H)*.36,ax=W/2+Math.cos(a)*R,ay=H/2+Math.sin(a)*R*.85;
      hx.save();hx.translate(ax,ay);hx.rotate(a);hx.fillStyle=WARN;hx.beginPath();hx.moveTo(14,0);hx.lineTo(-8,-10);hx.lineTo(-3,0);hx.lineTo(-8,10);hx.closePath();hx.fill();hx.restore();
      const clock=((Math.round(Math.atan2(_v.subVectors(t.pos,p.pos).dot(p.right),_v.subVectors(t.pos,p.pos).dot(p.fwd))/(PI/6))+12)%12)||12;
      label(`${clock} o'clock · ${dist<1000?Math.round(dist)+' m':(dist/1000).toFixed(1)+' km'}`,ax-Math.cos(a)*30,ay-Math.sin(a)*30+4,12,WARN)}};
  if(legacy)markTarget(EN);
- else for(const e of AC){if(e.team===p.team)continue;const t=e.p;if(t.dead||t.gone)continue;markTarget(t)}
+ else{
+   const seen=[];
+   AC.forEach((ent,oi)=>{if(ent.team===p.team)return;const t=ent.p;if(!t||t.dead||t.gone)return;
+     const e=proj(t.pos),dist=(p.gone?cam.position:p.pos).distanceTo(t.pos),s=clamp(1800/dist*6,10,34);
+     if(!e.behind&&e.x>20&&e.x<W-20&&e.y>20&&e.y<H-20)seen.push({t,e,dist,s,o:oi});else markTarget(t)});
+   seen.sort((a,b)=>a.dist-b.dist||a.o-b.o);
+   const clusters=[];
+   for(const h of seen){const x0=h.e.x-h.s,x1=h.e.x+h.s,y0=h.e.y-h.s*.5,y1=h.e.y+h.s*.5;let c=null;
+     for(const q of clusters)if(x0<q.x1+6&&x1>q.x0-6&&y0<q.y1+6&&y1>q.y0-6){c=q;break}
+     if(c){c.m.push(h);c.x0=Math.min(c.x0,x0);c.x1=Math.max(c.x1,x1);c.y0=Math.min(c.y0,y0);c.y1=Math.max(c.y1,y1);if(h.o<c.o)c.o=h.o}
+     else clusters.push({x0,x1,y0,y1,o:h.o,m:[h]})}
+   clusters.sort((a,b)=>a.o-b.o);
+   for(const q of clusters){
+     if(q.m.length===1){const m=q.m[0];drawTargetMarker(m.t,m.e,m.dist);continue}
+     const m=q.m;let cx=0,cy=0;for(const a of m){cx+=a.e.x;cy+=a.e.y}cx/=m.length;cy/=m.length;
+     let w=0,hh=0;for(const a of m){w=Math.max(w,Math.abs(a.e.x-cx)+a.s);hh=Math.max(hh,Math.abs(a.e.y-cy)+a.s*.5)}
+     const col=m.every(a=>a.t.dead)?'#999':WARN;hx.strokeStyle=col;hx.lineWidth=1.6;
+     for(const [sx,sy] of[[-1,-1],[1,-1],[1,1],[-1,1]]){hx.beginPath();hx.moveTo(cx+sx*w,cy+sy*hh*.5);hx.lineTo(cx+sx*w,cy+sy*hh);hx.lineTo(cx+sx*w*.5,cy+sy*hh);hx.stroke()}
+     const isB=a=>!!(a.t.ac&&a.t.ac.kind==='bomber'),allB=m.every(isB),allF=m.every(a=>!isB(a));
+     const cls=allB?`BOMBER ×${m.length}`:allF?`BANDIT ×${m.length}`:`CONTACTS ×${m.length}`;
+     const n=m[0],ty=cy+hh+16;
+     label(cls,cx,ty,11,allB?AMB:WARN);
+     label(rangeTxt(n.t,n.dist),cx,ty+14,13,targetCol(n.t));
+     const cues=targetCues(n.t);if(cues.length)label(cues.slice(0,2).join(' · '),cx,ty+29,11,AMB);
+   }
+ }
  // friendly aircraft markers (wingmen / bombers)
  for(const e of AC){
    if(e.team!==p.team||e.isPlayer)continue;
