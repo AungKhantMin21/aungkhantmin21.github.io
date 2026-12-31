@@ -178,7 +178,7 @@ function bomberThink(me,entry,dt){
 }
 
 // ---------- Phase 3 squads: formation, wingman and enemy pair tactics (non-duel only) ----------
-const SQ_ENGAGE_R=1800,SQ_KEEP_R=2500,SQ_LEASH_ON=300,SQ_LEASH_OFF=430,SQ_FW_LEASH=240,SQ_SPLIT_T=1.5,SQ_SPLIT_CD=4.5,SQ_THREAT_T=2;
+const SQ_ENGAGE_R=1800,SQ_KEEP_R=2500,SQ_LEASH_ON=300,SQ_LEASH_OFF=430,SQ_FW_LEASH=240,SQ_ATK_LEASH=2600,SQ_SPLIT_T=1.5,SQ_SPLIT_CD=4.5,SQ_THREAT_T=2;
 const SQ_DEAD={pos:new T.Vector3(),vel:new T.Vector3(),fwd:new T.Vector3(0,0,-1),speed:0,dead:true};
 function squadOf(e){
  let s=e.squad;
@@ -309,11 +309,11 @@ function wingmanThink(me,entry,dt){
  const order=s.order||'auto';
  const enLive=EN&&!EN.dead&&!EN.gone&&EN.ac&&EN.ac.team!==entry.team?EN.ac:null;
  const near=nearestHostile(me,entry);
- let tgt=null;
+ let tgt=null,atkTgt=false;
  if(order==='attack'){
   const des=PL.ac&&PL.ac.target;
-  if(des&&!des.isPlayer&&des.team!==entry.team&&!des.p.dead&&!des.p.gone)tgt=des;
-  else if(EN&&!EN.dead&&!EN.gone){for(const e of AC)if(e.p===EN&&e.team!==entry.team){tgt=e;break}}
+  if(des&&!des.isPlayer&&des.team!==entry.team&&!des.p.dead&&!des.p.gone){tgt=des;atkTgt=true}
+  else if(EN&&!EN.dead&&!EN.gone){for(const e of AC)if(e.p===EN&&e.team!==entry.team){tgt=e;atkTgt=true;break}}
  }
  if(!tgt&&order==='cover'){
   let bd=Infinity;
@@ -333,7 +333,8 @@ function wingmanThink(me,entry,dt){
   if(!tgt&&s.engaged&&s.tgtEntry&&!s.tgtEntry.p.dead&&!s.tgtEntry.p.gone&&PL.pos.distanceToSquared(s.tgtEntry.p.pos)<SQ_KEEP_R*SQ_KEEP_R)tgt=s.tgtEntry;
   if(!tgt&&enLive&&PL.pos.distanceToSquared(EN.pos)<SQ_KEEP_R*SQ_KEEP_R&&s.engaged&&s.tgtEntry===enLive)tgt=enLive;
  }
- if(tgt&&PL.pos.distanceToSquared(me.pos)>SQ_FW_LEASH*SQ_FW_LEASH)tgt=null;
+ const leash=atkTgt?SQ_ATK_LEASH:SQ_FW_LEASH;
+ if(tgt&&PL.pos.distanceToSquared(me.pos)>leash*leash)tgt=null;
  if(tgt){
   s.mode='engage';s.engaged=true;s.tgtEntry=tgt;
   if(prev!=='engage'&&prev!=='attack')sqSay(entry,s,'engageCd',8,'TALLY HO — ENGAGING');
