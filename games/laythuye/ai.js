@@ -45,7 +45,7 @@ function aiThink(me,real,AI,rank,dt){
  const gh=AI.ghost;gh.since+=dt;gh.dead=real.dead;const tg=gh;
  AI.t-=dt;AI.fireT-=dt;
  const hurt=me.dm.pilot===1;
- if(me.dm.engDead||me.disabled){AI.fireT=0;const tgtPitch=me.fwd.y>-.08?.15:me.fwd.y<-.2?.35:0;me.in.pitch+=(tgtPitch-me.in.pitch)*Math.min(1,dt*3);me.in.roll+=(clamp(me.right.y*2,-1,1)-me.in.roll)*Math.min(1,dt*3);me.in.yaw=0;me.thr=0;return}
+ if(me.dm.engDead||me.disabled){AI.fireT=0;const tgtPitch=me.fwd.y>-.08?.15:me.fwd.y<-.2?.35:0;me.in.pitch+=(tgtPitch-me.in.pitch)*Math.min(1,dt*3);me.in.roll+=(clamp(-me.right.y*2,-1,1)-me.in.roll)*Math.min(1,dt*3);me.in.yaw=0;me.thr=0;return}
  if(AI.t<=0){AI.t=rank.react*rnd(.8,1.2)*(hurt?1.8:1);
    const sees=canSee(me,real);AI.seen=sees===true;AI.why=sees===true?'':sees;
    if(AI.seen||gh.lost===undefined){gh.pos.copy(real.pos);gh.vel.copy(real.vel);gh.fwd.copy(real.fwd);gh.speed=real.speed;gh.lost=0}
