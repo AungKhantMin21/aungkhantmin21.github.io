@@ -4,6 +4,7 @@ import {hitFlash,hitMark,hitLog,msgs,oilScreen,banner,fightT,tofFor,gunFor,harbo
 import {cam,SUND,groundH,camWhite} from './world.js';
 import {sfx} from './audio.js';
 import {stick,firePtrs,lockCam,btnFire,btnLock,thrZone} from './input.js';
+import {drawRadio} from './radio.js';
 
 let toneT=0;
 export let DPRH=1;
@@ -175,6 +176,14 @@ function drawHUD(){
    txt(banner.big,W/2,H*.27,clamp(W/16,28,54),banner.big==='SPLASH ONE!'||banner.big==="FIGHT'S ON"?HUDC:banner.big.startsWith('BANDIT')?AMB:WARN,'center',disp);
    txt(banner.small.toUpperCase(),W/2,H*.27+28,14,'#eef3ea','center');hx.globalAlpha=1}
  hx.shadowBlur=0;
+ if(!legacy){
+   let orderLabel=null;
+   if(!coarse){
+     const w=AC.find(e=>!e.isPlayer&&e.team===PL.team&&e.kind==='fighter');
+     if(w)orderLabel='WING: '+String((w.squad&&w.squad.order)||'auto').toUpperCase();
+   }
+   drawRadio(orderLabel);
+ }
  if(coarse&&state==='fight')drawTouch();
 }
 const OILSPOTS=Array.from({length:34},()=>({x:Math.random(),y:Math.random()*.8,r:.01+Math.random()*.035,a:Math.random()*PI}));

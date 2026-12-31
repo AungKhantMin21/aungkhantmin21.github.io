@@ -3,10 +3,11 @@ import {WING_HP,TAIL_HP,FUS_HP,ENG_HP} from './data/planes.js';
 import {quality} from './renderer.js';
 import {scene,cam,puff,canvasTex,cloudInteract,groundH,setPartEmitter} from './world.js';
 import {sfx} from './audio.js';
-import {aiThink,pickTarget,bomberThink,wingmanThink,squadWingmanThink,squadLeaderThink} from './ai.js';
+import {aiThink,pickTarget,bomberThink,wingmanThink,squadWingmanThink,squadLeaderThink,wingOrder} from './ai.js';
 import {playerInput} from './input.js';
 import {finishMission} from './main.js';
 import {evaluateMission,missionEvent} from './missions.js';
+import {tickRadio} from './radio.js';
 
 // ---------- shared duel state (live bindings; cross-module writes go through setters) ----------
 let kick=0,hitMark=0,jamMsg=0,oilScreen=0,drawKind='',hitLog=[],msgs=[],escapeT=0,bingoSaid=false,fightT=0,merged=false,minDist=1e9,endT=0,outcome=null,outcomeWhy='',banner=null,hitFlash=0,shake=0,warnT=0;
@@ -395,6 +396,7 @@ function wreck(p,dt){if(p.gone)return;
 function simulate(dt){
  fightT+=dt;
  const squads=mission&&!mission.legacyDuel;
+ if(squads)tickRadio(dt);
  for(const e of AC){
    const p=e.p;
    if(e.isPlayer){if(!p.dead){playerInput(dt);fly(p,dt)}else wreck(p,dt)}
@@ -461,4 +463,4 @@ export function setHitFlash(v){hitFlash=v}
 export function setBanner(v){banner=v}
 export function setDesignatedT(v){designatedT=v}
 
-export {PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, BOMBS, spawnBomb, stepBombs, bombsLive, resetHarbour, harbourHP, harbourHits, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, outcomeWhy, banner, hitFlash, shake, warnT, refreshDesignated};
+export {wingOrder, PARTS, part, RINGS, smokeAt, fireAt, explosion, splash, foamRing, stepParts, TGEO, TMAT, BUL, bullet, BOMBS, spawnBomb, stepBombs, bombsLive, resetHarbour, harbourHP, harbourHits, tofFor, mkAir, resetAir, basis, fly, AIM_ASSIST, aimAssistWeight, runGuns, fireRound, gunFor, ignite, applyHit, testHit, hitNote, msg, engineDies, kill, clearWorldBits, bfDebrisPiece, detach, loseWing, loseTail, bail, stepBits, systems, emitDamage, stepBullets, wreck, simulate, place, BOXES, segBox, kick, hitMark, jamMsg, oilScreen, drawKind, hitLog, msgs, escapeT, bingoSaid, fightT, merged, minDist, endT, outcome, outcomeWhy, banner, hitFlash, shake, warnT, refreshDesignated};

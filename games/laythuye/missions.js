@@ -8,6 +8,7 @@ import {mkAir,resetAir,place,clearWorldBits,BUL,PARTS,setOilScreen,setHitLog,set
 import {initAudio,startLoops,sfx} from './audio.js';
 import {show,camOff,addBanditDown} from './main.js';
 import {buildSpitfire,buildBf109,getAircraftData} from './models.js';
+import {radio,clearRadio} from './radio.js';
 
 // ---------- mission framework ----------
 const allyModels=[],missionEvents=[];
@@ -58,6 +59,7 @@ function evaluateMission(dt){
 }
 function startMission(id){
  const def=id==='custom'?buildCustomMission(customCfg,coarse?CUSTOM_CAP_COARSE:CUSTOM_CAP):(MISSIONS[id]||MISSIONS[DEFAULT_MISSION]),env=resolveEnv(def);
+ clearRadio();def._bombsAwayT=-999;
  setMission(def);
  initAudio();startLoops();
  if(def.legacyDuel)setDuel(duel+1);
@@ -124,6 +126,12 @@ function startMission(id){
    if(enemyEntry){setRank(enemyEntry.rank);setCallsign(enemyEntry.callsign)}
    setDesignatedT(0);refreshDesignated();
    setBanner(def.banner?{t:0,big:def.banner.big,small:def.banner.small}:{t:0,big:def.title.toUpperCase(),small:def.brief});
+   const type=def.id==='custom'?String(def.title||'').toLowerCase():def.id;
+   let rl;
+   if(type==='intercept'){const n=AC.filter(e=>e.team!==playerEntry.team&&e.kind==='bomber').length;rl=`TALLY HO — ${n} BOMBERS TWELVE O'CLOCK LOW`}
+   else if(type==='escort')rl='PROTECT THE BOMBERS — BOUNCE THEM OFF';
+   else rl="BANDITS TWELVE O'CLOCK — CLEARED TO ENGAGE";
+   radio('CONTROL',rl,1.0);
  }
  show(null);$('hudbtns').hidden=false;camOff.set(0,4.6,21);sfx.call();
  try{if(coarse&&document.documentElement.requestFullscreen&&!document.fullscreenElement)document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{})).catch(()=>{})}catch(e){}

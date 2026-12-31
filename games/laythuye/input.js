@@ -1,5 +1,5 @@
-import {clamp,rnd,invert,PL,state,paused,W,H,ins,hud,_q,AX,AY} from './state.js';
-import {runGuns,msg} from './sim.js';
+import {clamp,rnd,invert,coarse,PL,state,paused,W,H,ins,hud,_q,AX,AY} from './state.js';
+import {runGuns,msg,wingOrder} from './sim.js';
 import {initAudio,sfx} from './audio.js';
 import {pause,resume} from './main.js';
 
@@ -17,6 +17,7 @@ function initInput(){
  addEventListener('keydown',e=>{const k=e.key.toLowerCase();
   if((k==='p'||k==='escape')&&state==='fight'){paused?resume():pause();return}
   if(k==='c'&&state==='fight'){lockCam=!lockCam;return}
+  if(state==='fight'&&!coarse&&!paused&&(k==='1'||k==='2'||k==='3')){wingOrder(k);e.preventDefault();return}
   const m=KEYMAP[k];if(m&&state==='fight'){keys[m]=true;e.preventDefault()}});
  addEventListener('keyup',e=>{const m=KEYMAP[e.key.toLowerCase()];if(m)keys[m]=false});
  addEventListener('blur',()=>{for(const k in keys)keys[k]=false});

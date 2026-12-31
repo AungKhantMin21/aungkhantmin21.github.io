@@ -1,8 +1,9 @@
 import {T,G,clamp,rnd,_q,_v,_v2,_v3,AY,AC,PL,EN,mission} from './state.js';
 import {SUND,groundH} from './world.js';
 import {ENG_HP} from './data/planes.js';
-import {tofFor,gunFor,runGuns,spawnBomb,msg} from './sim.js';
+import {tofFor,gunFor,runGuns,spawnBomb,msg,fightT} from './sim.js';
 import {sfx} from './audio.js';
+import {radio} from './radio.js';
 
 // ---------- the two aircraft ----------
 const RANKS=[
@@ -122,6 +123,7 @@ function bomberThink(me,entry,dt){
    const T=Math.sqrt(2*Math.max(0,me.pos.y-8)/G);
    if(Math.hypot(me.pos.x-hb.x,me.pos.z-hb.z)<=me.speed*T+80){
     entry.dropped=true;entry.bombT=0;msg('BOMBS RELEASED — STOP THEM');sfx.warn();
+    if(entry.callsign&&mission&&!mission.legacyDuel&&fightT-(mission._bombsAwayT??-999)>=6){mission._bombsAwayT=fightT;radio(entry.callsign,'BOMBS AWAY')}
    }
   }
   if(entry.dropped){
@@ -180,7 +182,7 @@ const SQ_ENGAGE_R=1800,SQ_KEEP_R=2500,SQ_LEASH_ON=300,SQ_LEASH_OFF=430,SQ_FW_LEA
 const SQ_DEAD={pos:new T.Vector3(),vel:new T.Vector3(),fwd:new T.Vector3(0,0,-1),speed:0,dead:true};
 function squadOf(e){
  let s=e.squad;
- if(!s)s=e.squad={mode:'formation',aim:new T.Vector3(),tp:new T.Vector3(),splitT:0,splitCd:0,threatT:0,threatBy:null,lastShots:0,engaged:false,tgtEntry:null,brokenOff:false,side:1,sideSet:false,attacking:false};
+ if(!s)s=e.squad={mode:'formation',aim:new T.Vector3(),tp:new T.Vector3(),splitT:0,splitCd:0,threatT:0,threatBy:null,lastShots:0,engaged:false,tgtEntry:null,brokenOff:false,side:1,sideSet:false,attacking:false,order:'auto',sixCd:0,engageCd:0,hitCd:0,rejoinCd:0,tailCd:0};
  return s;
 }
 function glideSquad(me,AI,dt){
@@ -275,12 +277,16 @@ function wingmanAttack(me,entry,tgt,dt,anchor){
  const hurt=me.dm.pilot===1;
  runGuns(me,AI.fireT>0&&!me.out,dt,rank.err*(hurt?1.6:1));
 }
+const sqSay=(entry,s,cdKey,cd,text)=>{if(s[cdKey]>0)return;s[cdKey]=cd;radio(entry.callsign||'Wingman',text)};
 function wingmanThink(me,entry,dt){
  if(me.dead)return;
  const s=squadOf(entry),AI=entry.ai;
+ s.sixCd=Math.max(0,s.sixCd-dt);s.engageCd=Math.max(0,s.engageCd-dt);s.hitCd=Math.max(0,s.hitCd-dt);s.rejoinCd=Math.max(0,s.rejoinCd-dt);
+ const prev=s.mode;
  if(me.dm.engDead||me.disabled){s.mode='glide';AI.fireT=0;glideSquad(me,AI,dt);return}
  if(!s.brokenOff&&(me.dm.eng<ENG_HP*.35||me.fuel<me.spec.fuel*.25)){
   s.brokenOff=true;s.mode='breakoff';s.engaged=false;s.tgtEntry=null;entry.target=null;AI.maneuver=null;
+  sqSay(entry,s,'hitCd',10,"I'M HIT — BREAKING OFF");
  }
  if(s.brokenOff){s.mode='breakoff';flyBreakOff(me,entry,dt);return}
  if(!PL||PL.dead){
@@ -289,27 +295,61 @@ function wingmanThink(me,entry,dt){
   s.mode='fallback';s.engaged=false;s.tgtEntry=null;
   aiThink(me,te?te.p:SQ_DEAD,AI,entry.rank,dt);return;
  }
+ // hostile on the player's six (within ~700 m behind, dot with player fwd < 0)
+ if(s.sixCd<=0){
+  for(const e of AC){
+   if(e===entry||e.team===entry.team)continue;
+   const hp=e.p;if(hp.dead||hp.gone)continue;
+   const dx=hp.pos.x-PL.pos.x,dy=hp.pos.y-PL.pos.y,dz=hp.pos.z-PL.pos.z;
+   const d2=dx*dx+dy*dy+dz*dz;
+   if(d2>700*700)continue;
+   if(dx*PL.fwd.x+dy*PL.fwd.y+dz*PL.fwd.z<0){sqSay(entry,s,'sixCd',6,'BANDIT ON YOUR SIX, BREAK!');break}
+  }
+ }
+ const order=s.order||'auto';
  const enLive=EN&&!EN.dead&&!EN.gone&&EN.ac&&EN.ac.team!==entry.team?EN.ac:null;
  const near=nearestHostile(me,entry);
  let tgt=null;
- if(enLive){const dP=PL.pos.distanceToSquared(EN.pos),dW=me.pos.distanceToSquared(EN.pos);if(dP<SQ_ENGAGE_R*SQ_ENGAGE_R||dW<SQ_ENGAGE_R*SQ_ENGAGE_R)tgt=enLive}
- if(!tgt&&near&&me.pos.distanceToSquared(near.p.pos)<SQ_ENGAGE_R*SQ_ENGAGE_R)tgt=near;
- if(!tgt&&s.engaged&&s.tgtEntry&&!s.tgtEntry.p.dead&&!s.tgtEntry.p.gone&&PL.pos.distanceToSquared(s.tgtEntry.p.pos)<SQ_KEEP_R*SQ_KEEP_R)tgt=s.tgtEntry;
- if(!tgt&&enLive&&PL.pos.distanceToSquared(EN.pos)<SQ_KEEP_R*SQ_KEEP_R&&s.engaged&&s.tgtEntry===enLive)tgt=enLive;
+ if(order==='attack'){
+  const des=PL.ac&&PL.ac.target;
+  if(des&&!des.isPlayer&&des.team!==entry.team&&!des.p.dead&&!des.p.gone)tgt=des;
+  else if(EN&&!EN.dead&&!EN.gone){for(const e of AC)if(e.p===EN&&e.team!==entry.team){tgt=e;break}}
+ }
+ if(!tgt&&order==='cover'){
+  let bd=Infinity;
+  for(const e of AC){
+   if(e===entry||e.team===entry.team)continue;
+   const hp=e.p;if(hp.dead||hp.gone)continue;
+   const dx=hp.pos.x-PL.pos.x,dy=hp.pos.y-PL.pos.y,dz=hp.pos.z-PL.pos.z;
+   const d2=dx*dx+dy*dy+dz*dz;
+   if(d2>700*700)continue;
+   if(dx*PL.fwd.x+dy*PL.fwd.y+dz*PL.fwd.z>0.25*Math.sqrt(d2))continue;   // front half is not cover
+   if(d2<bd||(d2===bd&&(!tgt||e.id<tgt.id))){tgt=e;bd=d2}
+  }
+ }else if(!tgt&&order!=='cover'){
+  // default auto hunting (also fallback when the attack order's target is gone)
+  if(enLive){const dP=PL.pos.distanceToSquared(EN.pos),dW=me.pos.distanceToSquared(EN.pos);if(dP<SQ_ENGAGE_R*SQ_ENGAGE_R||dW<SQ_ENGAGE_R*SQ_ENGAGE_R)tgt=enLive}
+  if(!tgt&&near&&me.pos.distanceToSquared(near.p.pos)<SQ_ENGAGE_R*SQ_ENGAGE_R)tgt=near;
+  if(!tgt&&s.engaged&&s.tgtEntry&&!s.tgtEntry.p.dead&&!s.tgtEntry.p.gone&&PL.pos.distanceToSquared(s.tgtEntry.p.pos)<SQ_KEEP_R*SQ_KEEP_R)tgt=s.tgtEntry;
+  if(!tgt&&enLive&&PL.pos.distanceToSquared(EN.pos)<SQ_KEEP_R*SQ_KEEP_R&&s.engaged&&s.tgtEntry===enLive)tgt=enLive;
+ }
  if(tgt&&PL.pos.distanceToSquared(me.pos)>SQ_FW_LEASH*SQ_FW_LEASH)tgt=null;
  if(tgt){
   s.mode='engage';s.engaged=true;s.tgtEntry=tgt;
+  if(prev!=='engage'&&prev!=='attack')sqSay(entry,s,'engageCd',8,'TALLY HO — ENGAGING');
   if(entry.target!==tgt){entry.target=tgt;AI.ghost=null;AI.t=0}
   wingmanAttack(me,entry,tgt,dt,PL);return;
  }
+ const rejoining=prev==='engage'||prev==='attack'||prev==='breakoff';
  s.engaged=false;s.tgtEntry=null;s.mode='formation';entry.target=null;
+ if(rejoining)sqSay(entry,s,'rejoinCd',8,'REJOINING');
  const ws=WING_SIDES[(entry.wingSlot||0)%WING_SIDES.length];
  flyFormation(me,entry,PL,ws[0],ws[1],ws[2],ws[3],dt);
 }
 function squadWingmanThink(me,entry,dt){
  if(me.dead)return;
  const s=squadOf(entry),AI=entry.ai;
- if(s.splitCd>0)s.splitCd-=dt;
+ if(s.splitCd>0)s.splitCd-=dt;if(s.tailCd>0)s.tailCd-=dt;
  if(me.dm.engDead||me.disabled){s.mode='glide';s.splitT=0;AI.fireT=0;glideSquad(me,AI,dt);return}
  const leader=entry.leader;
  if(!leader||leader.p.dead||leader.p.gone){
@@ -321,7 +361,7 @@ function squadWingmanThink(me,entry,dt){
  if(!s.sideSet){const dx0=me.pos.x-lp.pos.x,dy0=me.pos.y-lp.pos.y,dz0=me.pos.z-lp.pos.z;s.side=(dx0*lp.right.x+dy0*lp.right.y+dz0*lp.right.z)>=0?1:-1;s.sideSet=true}
  const prevShots=s.lastShots;s.lastShots=PL?PL.shots:0;
  const playerFiring=!!(PL&&!PL.dead&&PL.shots>prevShots);
- let threat=null,threatD2=Infinity,fromBehind=false;
+ let threat=null,threatD2=Infinity,fromBehind=false,attackedBehind=false;
  for(const e of AC){
   if(e===entry||e.team===entry.team)continue;
   const ep=e.p;if(ep.dead||ep.gone||e.kind!=='fighter')continue;
@@ -329,15 +369,15 @@ function squadWingmanThink(me,entry,dt){
   const d2=dx*dx+dy*dy+dz*dz;
   if(d2>SQ_ENGAGE_R*SQ_ENGAGE_R)continue;
   let isThreat;
+  const behind=(-dx*lp.fwd.x-dy*lp.fwd.y-dz*lp.fwd.z)>0.1*Math.sqrt(d2);
   if(e.isPlayer){
-   const behind=(-dx*lp.fwd.x-dy*lp.fwd.y-dz*lp.fwd.z)>0.1*Math.sqrt(d2);
    isThreat=(EN===lp)||(playerFiring&&d2<900*900&&behind);
   }else isThreat=e.target===leader;
   if(!isThreat)continue;
-  if((-dx*lp.fwd.x-dy*lp.fwd.y-dz*lp.fwd.z)>0.1*Math.sqrt(d2))fromBehind=true;
+  if(behind){fromBehind=true;if(e.isPlayer&&playerFiring)attackedBehind=true}
   if(d2<threatD2){threatD2=d2;threat=e}
  }
- if(threat){s.threatT=SQ_THREAT_T;s.threatBy=threat}
+ if(threat){s.threatT=SQ_THREAT_T;s.threatBy=threat;if(attackedBehind&&s.tailCd<=0){s.tailCd=10;radio(entry.callsign||'Wingman',"HE'S ON MY TAIL!")}}
  else if(s.threatT>0){s.threatT-=dt;if(s.threatT<=0)s.threatBy=null}
  if(s.threatT>0&&fromBehind&&s.splitCd<=0&&s.splitT<=0){
   s.splitT=SQ_SPLIT_T;s.splitCd=SQ_SPLIT_CD;
@@ -376,4 +416,18 @@ function squadLeaderThink(me,entry,dt){
  aiThink(me,tgt,entry.ai,entry.rank,dt);
 }
 
-export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget, bomberThink, wingmanThink, squadWingmanThink, squadLeaderThink};
+// ---------- wingman command keys (desktop only; non-Duel) ----------
+const WING_ACK={attack:'COPY — ATTACKING YOUR TARGET',cover:'ROGER — COVERING YOU',auto:'BACK TO PATROL'};
+function wingOrder(key){
+ if(!PL||!PL.team||(mission&&mission.legacyDuel))return null;
+ const req=key==='1'?'attack':key==='2'?'cover':'auto';
+ const wings=AC.filter(e=>!e.isPlayer&&e.team===PL.team&&e.kind==='fighter'&&!e.p.dead&&!e.p.gone);
+ if(!wings.length)return null;
+ const cur=squadOf(wings[0]).order||'auto';
+ const next=req==='auto'||cur===req?'auto':req;
+ for(const e of wings){const s=squadOf(e);s.order=next}
+ radio(wings[0].callsign||'Wingman',WING_ACK[next]);
+ return next;
+}
+
+export {RANKS, CALLSIGNS, canSee, aiThink, pickTarget, bomberThink, wingmanThink, squadWingmanThink, squadLeaderThink, wingOrder};
