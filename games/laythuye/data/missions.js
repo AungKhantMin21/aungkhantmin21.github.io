@@ -1,5 +1,9 @@
 // Mission definitions (plain data). Duel is the legacy 1v1 ruleset kept verbatim.
 export const DEFAULT_MISSION = 'duel';
+export function harbourFor(bombers){
+  const n=Math.max(1,Math.ceil(2*bombers/3));
+  return { hp: 100, bombDamage: Math.ceil(100/(3*n)*100)/100 };
+}
 export const MISSIONS = {
   duel: {
     id: 'duel', era: 'wwii_1943', map: 'open_sea',
@@ -61,7 +65,7 @@ export const MISSIONS = {
         callsigns: true, thr: .95, bailT: true }
     ],
     objectives: [{ type: 'destroy', team: 'axis', kind: 'bomber', count: 3, text: 'Destroy the bombers', hudText: 'Destroy bombers' }],
-    harbour: { x: 0, z: 2600, r: 420, hp: 100, bombDamage: 25 },
+    harbour: { x: 0, z: 2600, r: 420, ...harbourFor(3) },
     winText: 'All bombers destroyed', loseText: 'Shot down'
   }
 };
@@ -190,7 +194,7 @@ export function buildCustomMission(cfg, cap = CUSTOM_CAP) {
     winText: type === 'intercept' ? 'All bombers destroyed' : type === 'escort' ? 'All fighters destroyed' : 'All bandits destroyed',
     loseText: 'Shot down'
   };
-  if (type === 'intercept') def.harbour = { x: 0, z: 2600, r: 420, hp: 100, bombDamage: 25 };
+  if (type === 'intercept') def.harbour = { x: 0, z: 2600, r: 420, ...harbourFor(c.enemyBombers) };
   if (type === 'escort') def.protect = { team: 'allies', kind: 'bomber' };
   return def;
 }
